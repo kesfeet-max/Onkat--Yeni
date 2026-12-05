@@ -29,9 +29,9 @@ const PLAN_STEPS = [
   {
     step: '2. Adım',
     title: 'Yıllık Avantajlı Paket',
-    price: '3.000 TL',
+    price: '5.900 TL + KDV',
     priceNote: '/ yıl',
-    tagline: 'Aylık sadece 250 TL',
+    tagline: 'Aylık yaklaşık 492 TL + KDV',
     description:
       'Yıl boyunca sabit tek fiyat. Sürpriz ek maliyet yok, ciro üzerinden komisyon yok, tüm özellikler sınırsız açık.',
     perks: ['Sürpriz ek maliyet yok', 'Ciro üzerinden komisyon yok', '1 yıl boyunca sınırsız kullanım'],

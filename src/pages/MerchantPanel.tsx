@@ -56,6 +56,7 @@ import { scrollWindowToTop } from '../components/ScrollToTop';
 import { resolveMerchantSubscription, buildStoreCode } from '../lib/subscription';
 import { StorePosterSection } from '../components/StorePosterSection';
 import { PendingPointRequests } from '../components/PendingPointRequests';
+import { RecentEarnTransactions } from '../components/RecentEarnTransactions';
 import { completePointRequest, listPendingPointRequests, notifyPointRequestPush, POINT_REQUEST_POLL_MS, type PointRequest } from '../lib/pointRequests';
 import { playSound } from '../lib/soundService';
 import {
@@ -1352,6 +1353,15 @@ export function MerchantPanel() {
               selectedId={activeRequest?.id ?? null}
               refreshKey={requestsRefreshKey}
               onSelect={handleSelectRequest}
+            />
+            <RecentEarnTransactions
+              transactions={transactions}
+              onCancelled={(text) => {
+                setMessage({ type: 'success', text });
+                setCustomerInfo(null);
+                fetchTransactions();
+                fetchMyCustomers();
+              }}
             />
             {!customerInfo ? (
               <>

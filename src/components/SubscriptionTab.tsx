@@ -103,10 +103,10 @@ export function SubscriptionTab({ storeCode, storeName, fullName, subscription }
           <div className="flex items-center justify-between rounded-xl border-2 border-amber-300 bg-white px-3 py-3">
             <div>
               <p className="text-sm font-bold text-gray-800">Yıllık Paket</p>
-              <p className="text-xs text-gray-500">Aylık sadece 250 TL'ye denk gelir</p>
+              <p className="text-xs text-gray-500">Aylık yaklaşık 492 TL + KDV'ye denk gelir</p>
             </div>
             <div className="text-right">
-              <p className="text-2xl font-extrabold text-amber-600">3.000 TL</p>
+              <p className="text-2xl font-extrabold text-amber-600">5.900 TL + KDV</p>
               <p className="text-[11px] font-semibold text-gray-400">/ yıl</p>
             </div>
           </div>

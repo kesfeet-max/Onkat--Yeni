@@ -6,7 +6,9 @@ import { Printer, Loader2, Download, Ruler, Info, Nfc, Copy, Check } from 'lucid
 export const POSTER_IMAGE_SRC = '/assets/kasa-afisi-checkin.jpg';
 
 /** Şablondaki "QR OKUT" kare alanı (896×1199 görsel piksel koordinatları). */
-const QR_BOX = { x: 201, y: 361, size: 238 };
+const QR_BOX = { x: 196, y: 371, size: 230 };
+/** QR kodun beyaz kutu içinde kapladığı oran; kalan kısım dört kenarda eşit beyaz boşluktur. */
+const QR_SCALE = 0.72;
 
 /** Afiş şablonunun üzerine işletmeye özel /checkin QR kodunu basar ve PNG data URL döndürür. */
 async function renderPosterWithQr(checkinUrl: string): Promise<string> {
@@ -23,12 +25,15 @@ async function renderPosterWithQr(checkinUrl: string): Promise<string> {
   const sy = canvas.height / 1199;
   const x = QR_BOX.x * sx;
   const y = QR_BOX.y * sy;
-  const size = QR_BOX.size * Math.min(sx, sy);
+  const boxSize = QR_BOX.size * Math.min(sx, sy);
+  const qrSize = boxSize * QR_SCALE;
+  const offset = (boxSize - qrSize) / 2;
   const qrCanvas = document.createElement('canvas');
-  await QRCode.toCanvas(qrCanvas, checkinUrl, { margin: 1, width: Math.round(size), errorCorrectionLevel: 'M' });
+  await QRCode.toCanvas(qrCanvas, checkinUrl, { margin: 0, width: Math.round(qrSize), errorCorrectionLevel: 'M' });
+  // Şablondaki örnek kodu tamamen kapat, ardından QR'ı kutunun tam ortasına çiz
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(x - 2, y - 2, size + 4, size + 4);
-  ctx.drawImage(qrCanvas, x, y, size, size);
+  ctx.fillRect(x, y, boxSize, boxSize);
+  ctx.drawImage(qrCanvas, x + offset, y + offset, qrSize, qrSize);
   return canvas.toDataURL('image/png');
 }
 

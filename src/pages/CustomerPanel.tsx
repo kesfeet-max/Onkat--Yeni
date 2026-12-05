@@ -474,7 +474,7 @@ export function CustomerPanel() {
         .from('transactions')
         .select('*')
         .eq('customer_id', customer.id)
-        .eq('status', 'completed')
+        .in('status', ['completed', 'cancelled'])
         .order('created_at', { ascending: false })
         .limit(50);
 
@@ -1329,7 +1329,7 @@ export function CustomerPanel() {
             ) : (
               <div className="space-y-2">
                 {transactions.map((tx) => (
-                  <div key={tx.id} className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 hover:shadow-md transition">
+                  <div key={tx.id} className={`rounded-xl p-4 shadow-sm border hover:shadow-md transition ${tx.status === 'cancelled' ? 'bg-red-50/60 border-red-200' : 'bg-white border-gray-100'}`}>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
@@ -1350,13 +1350,17 @@ export function CustomerPanel() {
                       </div>
                       <div className="text-right">
                         <p className={`font-bold ${
-                          tx.type === 'earn' ? 'text-emerald-600' : 'text-orange-600'
+                          tx.status === 'cancelled' ? 'text-gray-400 line-through' : tx.type === 'earn' ? 'text-emerald-600' : 'text-orange-600'
                         }`}>
                           {tx.type === 'earn' ? '+' : '-'}{tx.points.toFixed(2)} Puan
                         </p>
-                        <p className={`text-[11px] font-semibold ${tx.type === 'earn' ? 'text-emerald-700' : 'text-orange-700'}`}>
-                          {tx.type === 'earn' ? 'Yüklendi' : 'Harcandı'}
-                        </p>
+                        {tx.status === 'cancelled' ? (
+                          <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold">İptal Edildi</span>
+                        ) : (
+                          <p className={`text-[11px] font-semibold ${tx.type === 'earn' ? 'text-emerald-700' : 'text-orange-700'}`}>
+                            {tx.type === 'earn' ? 'Yüklendi' : 'Harcandı'}
+                          </p>
+                        )}
                         {tx.type === 'earn' && tx.amount > 0 && (
                           <p className="text-xs text-gray-400">{formatCurrency(tx.amount)} alışveriş</p>
                         )}
