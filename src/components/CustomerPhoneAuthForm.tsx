@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Phone, User, AlertCircle, Loader2, ShieldCheck, FileText, Shield } from 'lucide-react';
+import { Phone, AlertCircle, Loader2, ShieldCheck, FileText, Shield } from 'lucide-react';
 import { LegalModal } from './LegalModal';
 import { KVKKContent, MusteriKosullariContent } from './LegalTexts';
 import { useAuth } from '../auth/AuthContext';
@@ -8,9 +8,6 @@ import { toast } from '../lib/toast';
 import {
   PHONE_LENGTH,
   normalizePhoneInput,
-  sanitizeFullNameInput,
-  normalizeFullName,
-  validateFullName,
   validatePhone,
 } from '../lib/validation';
 
@@ -51,17 +48,15 @@ function LegalLink({ onOpen, children }: { onOpen: () => void; children: React.R
 /**
  * Müşteri için tek ekranlık giriş / kayıt formu.
  *
- * Yalnızca "Ad Soyad" ve "Telefon Numarası" istenir. Şifre, SMS kodu veya
+ * Yalnızca "Telefon Numarası" istenir. Şifre, SMS kodu veya
  * e-posta hiçbir aşamada sorulmaz: numara kayıtlıysa müşteri tanınır,
- * değilse ad soyad ile saniyesinde hesap açılır.
+ * değilse saniyesinde yeni hesap açılır.
  */
 export function CustomerPhoneAuthForm() {
   const { signInCustomerWithPhone } = useAuth();
   const navigate = useNavigate();
 
-  const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [nameError, setNameError] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
@@ -74,16 +69,14 @@ export function CustomerPhoneAuthForm() {
     e.preventDefault();
     setError(null);
 
-    const nameResult = validateFullName(fullName);
     const phoneResult = validatePhone(phone);
-    setNameError(nameResult.valid ? null : nameResult.message ?? null);
     setPhoneError(phoneResult.valid ? null : phoneResult.message ?? null);
     setConsentError(consent ? null : CONSENT_REQUIRED_MESSAGE);
     if (!consent) toast.error(CONSENT_REQUIRED_MESSAGE);
-    if (!nameResult.valid || !phoneResult.valid || !consent) return;
+    if (!phoneResult.valid || !consent) return;
 
     setLoading(true);
-    const result = await signInCustomerWithPhone(normalizePhoneInput(phone), normalizeFullName(fullName));
+    const result = await signInCustomerWithPhone(normalizePhoneInput(phone));
     setLoading(false);
 
     if (result.error) {
@@ -106,30 +99,6 @@ export function CustomerPhoneAuthForm() {
           <span className="text-sm">{error}</span>
         </div>
       )}
-
-      <div>
-        <label htmlFor="customer-full-name" className="block text-sm font-semibold text-gray-800 mb-2">
-          Ad Soyad
-        </label>
-        <div className="relative">
-          <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-          <input
-            id="customer-full-name"
-            type="text"
-            autoComplete="name"
-            value={fullName}
-            onChange={(e) => {
-              setFullName(sanitizeFullNameInput(e.target.value));
-              setNameError(null);
-            }}
-            className={`w-full pl-12 pr-4 py-3.5 rounded-xl border-2 bg-white text-gray-900 text-base transition-all focus:ring-2 ${
-              nameError ? 'border-red-400 focus:ring-red-300' : 'border-gray-200 focus:border-primary-500 focus:ring-primary-200'
-            }`}
-            placeholder="Örn: Ayşe Yılmaz"
-          />
-        </div>
-        {nameError && <p className="text-xs text-red-600 mt-1.5 font-semibold">{nameError}</p>}
-      </div>
 
       <div>
         <label htmlFor="customer-phone" className="block text-sm font-semibold text-gray-800 mb-2">

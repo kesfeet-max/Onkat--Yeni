@@ -17,7 +17,7 @@ interface AuthContextType {
   loading: boolean;
   error: string | null;
   /** Müşteri: şifresiz, SMS'siz telefon girişi. Kayıtlı değilse ad soyad ile anında kayıt. */
-  signInCustomerWithPhone: (phone: string, fullName: string) => Promise<CustomerAuthResult>;
+  signInCustomerWithPhone: (phone: string) => Promise<CustomerAuthResult>;
   /** Esnaf: telefon numarası + şifre ile giriş. */
   signInMerchant: (phone: string, password: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
@@ -221,7 +221,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [fetchProfile, loadProfileFor, clearState]);
 
-  const signInCustomerWithPhone = useCallback(async (phone: string, fullName: string): Promise<CustomerAuthResult> => {
+  const signInCustomerWithPhone = useCallback(async (phone: string): Promise<CustomerAuthResult> => {
     setError(null);
 
     try {
@@ -233,7 +233,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           apikey: anonKey,
           Authorization: `Bearer ${anonKey}`,
         },
-        body: JSON.stringify({ phone: normalizePhoneInput(phone), full_name: fullName.trim() }),
+        body: JSON.stringify({ phone: normalizePhoneInput(phone) }),
       });
 
       const data = await response.json().catch(() => ({}));

@@ -5,7 +5,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.5
  * Müşteri için şifresiz, SMS'siz, e-postasız giriş / kayıt.
  *
  * - Telefon numarası kayıtlıysa müşteri tanınır ve oturum açılır.
- * - Kayıtlı değilse yalnızca Ad Soyad ile saniyesinde hesap oluşturulur.
+ * - Kayıtlı değilse yalnızca telefon numarası ile saniyesinde hesap oluşturulur.
  *
  * İstemciye yalnızca oturum token'ları döner; kullanıcıya hiçbir zaman
  * şifre, kod veya e-posta sorulmaz.
@@ -89,7 +89,9 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json().catch(() => ({}));
     const phone = normalizePhone(String(body?.phone || ''));
-    const fullName = String(body?.full_name || '').trim().replace(/\s+/g, ' ');
+    const providedName = String(body?.full_name || '').trim().replace(/\s+/g, ' ');
+    // Ad soyad artık istenmiyor; gönderilmezse varsayılan ad kullanılır.
+    const fullName = isValidFullName(providedName) ? providedName : 'Müşteri';
 
     if (!isValidPhone(phone)) {
       return json({ success: false, error: 'Telefon numarası başında 0 olacak şekilde 11 haneli olmalıdır. Örn: 05074445588' }, 400);
@@ -116,11 +118,7 @@ Deno.serve(async (req: Request) => {
         return json({ success: false, error: 'Hesabınız askıya alınmıştır. Lütfen işletme ile iletişime geçin.' }, 403);
       }
     } else {
-      // 2) Kayıtlı değil → yalnızca Ad Soyad ile anında kayıt
-      if (!isValidFullName(fullName)) {
-        return json({ success: false, error: 'Lütfen geçerli bir ad ve soyad giriniz.' }, 400);
-      }
-
+      // 2) Kayıtlı değil → yalnızca telefon numarası ile anında kayıt
       userId = await createCustomerAuthUser(admin, phone, fullName);
 
       const { error: insertError } = await admin.from('customers').insert({
