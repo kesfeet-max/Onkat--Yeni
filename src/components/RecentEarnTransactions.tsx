@@ -29,7 +29,9 @@ export function RecentEarnTransactions({ transactions, onCancelled }: Props) {
     return () => window.clearInterval(timer);
   }, []);
 
-  const recent = transactions.filter((t) => t.type === 'earn').slice(0, 5);
+  const recent = transactions
+    .filter((t) => t.type === 'earn' && new Date(t.created_at).getTime() + CANCEL_WINDOW_MS > now)
+    .slice(0, 5);
   if (recent.length === 0) return null;
 
   const handleCancel = async (tx: EarnTransaction) => {

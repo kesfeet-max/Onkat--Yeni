@@ -1354,15 +1354,6 @@ export function MerchantPanel() {
               refreshKey={requestsRefreshKey}
               onSelect={handleSelectRequest}
             />
-            <RecentEarnTransactions
-              transactions={transactions}
-              onCancelled={(text) => {
-                setMessage({ type: 'success', text });
-                setCustomerInfo(null);
-                fetchTransactions();
-                fetchMyCustomers();
-              }}
-            />
             {!customerInfo ? (
               <>
                 {/* Müşteri Numarası ile Puan Yükle / Harca */}
@@ -1672,6 +1663,15 @@ export function MerchantPanel() {
                 )}
               </>
             )}
+            <RecentEarnTransactions
+              transactions={transactions}
+              onCancelled={(text) => {
+                setMessage({ type: 'success', text });
+                setCustomerInfo(null);
+                fetchTransactions();
+                fetchMyCustomers();
+              }}
+            />
           </div>
         )}
 
