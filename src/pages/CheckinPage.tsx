@@ -3,10 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Loader2, CheckCircle2, AlertCircle, Clock, Store } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { BrandLogo } from '../components/BrandLogo';
+import { playSound } from '../lib/soundService';
 import { clearPostLoginRedirect, savePostLoginRedirect } from '../lib/authRedirect';
 import {
   createPointRequest,
   getPointRequestStatus,
+  notifyPointRequestPush,
   POINT_REQUEST_POLL_MS,
   type PointRequestStatus,
 } from '../lib/pointRequests';
@@ -44,7 +46,10 @@ export function CheckinPage() {
     }
 
     void createPointRequest(code).then((res) => {
-      if (res.success) setView({ kind: 'waiting', storeName: res.data.storeName, requestId: res.data.requestId });
+      if (res.success) {
+        notifyPointRequestPush('point_request', res.data.requestId);
+        setView({ kind: 'waiting', storeName: res.data.storeName, requestId: res.data.requestId });
+      }
       else setView({ kind: 'error', message: res.error });
     });
   }, [loading, user, userRole, code, checkinPath, navigate]);
@@ -57,7 +62,10 @@ export function CheckinPage() {
     const timer = window.setInterval(async () => {
       const res = await getPointRequestStatus(requestId);
       if (!res.success) return;
-      if (res.data.status === 'completed') setView({ kind: 'done', result: res.data });
+      if (res.data.status === 'completed') {
+        playSound('success');
+        setView({ kind: 'done', result: res.data });
+      }
       else if (res.data.status === 'expired') setView({ kind: 'expired', storeName });
     }, POINT_REQUEST_POLL_MS);
     return () => window.clearInterval(timer);

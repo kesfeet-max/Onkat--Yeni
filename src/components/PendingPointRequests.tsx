@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BellRing, Volume2, VolumeX, Clock, ChevronRight } from 'lucide-react';
+import { BellRing, Clock, ChevronRight } from 'lucide-react';
+import { playSound } from '../lib/soundService';
+import { NotificationControls } from './NotificationControls';
 import { listPendingPointRequests, POINT_REQUEST_POLL_MS, type PointRequest } from '../lib/pointRequests';
 
 function formatPhone(phone: string): string {
@@ -12,23 +14,6 @@ function minutesAgo(iso: string): string {
   return diff === 0 ? 'Az önce' : `${diff} dk önce`;
 }
 
-/** Kısa, dikkat çekici iki tonlu uyarı sesi. */
-function playAlert(ctx: AudioContext) {
-  const now = ctx.currentTime;
-  [0, 0.22].forEach((offset, i) => {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = i === 0 ? 880 : 1320;
-    gain.gain.setValueAtTime(0.0001, now + offset);
-    gain.gain.exponentialRampToValueAtTime(0.4, now + offset + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.2);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now + offset);
-    osc.stop(now + offset + 0.22);
-  });
-}
-
 interface PendingPointRequestsProps {
   selectedId: string | null;
   /** Değiştiğinde liste hemen yenilenir (ör. talep tamamlandığında). */
@@ -39,10 +24,7 @@ interface PendingPointRequestsProps {
 /** İşlem sayfasının en üstündeki "Bekleyen Puan Talepleri" alanı. */
 export function PendingPointRequests({ selectedId, refreshKey, onSelect }: PendingPointRequestsProps) {
   const [requests, setRequests] = useState<PointRequest[]>([]);
-  const [soundOn, setSoundOn] = useState(false);
-  const audioRef = useRef<AudioContext | null>(null);
   const seenRef = useRef<Set<string> | null>(null);
-  const soundOnRef = useRef(false);
 
   const refresh = useCallback(async () => {
     const res = await listPendingPointRequests();
@@ -52,13 +34,7 @@ export function PendingPointRequests({ selectedId, refreshKey, onSelect }: Pendi
     const hasNew = seen !== null && list.some((r) => !seen.has(r.id));
     seenRef.current = new Set(list.map((r) => r.id));
     setRequests(list);
-    if (hasNew && soundOnRef.current && audioRef.current) {
-      try {
-        playAlert(audioRef.current);
-      } catch {
-        /* ses çalınamazsa görsel kart yeterli */
-      }
-    }
+    if (hasNew) playSound('request');
   }, []);
 
   useEffect(() => {
@@ -66,27 +42,6 @@ export function PendingPointRequests({ selectedId, refreshKey, onSelect }: Pendi
     const timer = window.setInterval(() => void refresh(), POINT_REQUEST_POLL_MS);
     return () => window.clearInterval(timer);
   }, [refresh, refreshKey]);
-
-  useEffect(() => () => void audioRef.current?.close(), []);
-
-  const toggleSound = async () => {
-    if (soundOn) {
-      soundOnRef.current = false;
-      setSoundOn(false);
-      return;
-    }
-    try {
-      const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!audioRef.current) audioRef.current = new Ctx();
-      await audioRef.current.resume();
-      playAlert(audioRef.current);
-      soundOnRef.current = true;
-      setSoundOn(true);
-    } catch {
-      soundOnRef.current = false;
-      setSoundOn(false);
-    }
-  };
 
   return (
     <section className="bg-white rounded-2xl shadow-lg p-5 border-2 border-primary-100">
@@ -102,16 +57,10 @@ export function PendingPointRequests({ selectedId, refreshKey, onSelect }: Pendi
           </div>
           <h2 className="font-bold text-gray-800 truncate">Bekleyen Puan Talepleri</h2>
         </div>
-        <button
-          type="button"
-          onClick={toggleSound}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition flex-shrink-0 ${
-            soundOn ? 'bg-primary-600 text-white hover:bg-primary-700' : 'bg-secondary-500 text-primary-900 hover:bg-secondary-600'
-          }`}
-        >
-          {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          {soundOn ? 'Bildirim Sesi Açık' : 'Bildirim Sesini Aç'}
-        </button>
+      </div>
+
+      <div className="mb-3">
+        <NotificationControls />
       </div>
 
       {requests.length === 0 ? (

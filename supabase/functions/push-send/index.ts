@@ -304,6 +304,72 @@ function derToRaw(der: Uint8Array): Uint8Array {
   return raw;
 }
 
+// ---- Ortak gönderim ----
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
+async function sendToSubscriptions(supabase: any, subscriptions: any[], payload: string) {
+  let sent = 0;
+  let failed = 0;
+  const expired: string[] = [];
+  for (const sub of subscriptions) {
+    const subData = typeof sub.subscription_json === 'string' ? JSON.parse(sub.subscription_json) : sub.subscription_json;
+    if (!subData?.endpoint || !subData?.keys?.p256dh || !subData?.keys?.auth) {
+      failed++;
+      continue;
+    }
+    const result = await sendWebPush({ endpoint: subData.endpoint, keys: subData.keys }, payload);
+    if (result.success) sent++;
+    else {
+      failed++;
+      if (result.status === 410 || result.status === 404) expired.push(sub.endpoint);
+    }
+  }
+  if (expired.length > 0) {
+    await supabase.from('push_subscriptions').update({ is_active: false }).in('endpoint', expired);
+  }
+  return { sent, failed, total: subscriptions.length };
+}
+
+/** Yeni puan talebi → esnafa, talep tamamlandı → müşteriye arka plan bildirimi. */
+async function handlePointRequestPush(supabase: any, userId: string, body: any) {
+  const { data: pr } = await supabase
+    .from('point_requests')
+    .select('id, merchant_id, customer_id, customer_phone, points_earned, merchants(store_name, user_id), customers(user_id)')
+    .eq('id', body.request_id)
+    .single();
+  if (!pr) return jsonResponse({ error: 'Talep bulunamadı' }, 404);
+
+  const isNewRequest = body.type === 'point_request';
+  const ownerId = isNewRequest ? pr.customers?.user_id : pr.merchants?.user_id;
+  if (ownerId !== userId) return jsonResponse({ error: 'Yetkisiz' }, 403);
+
+  const query = supabase.from('push_subscriptions').select('endpoint, subscription_json').eq('is_active', true);
+  const { data: subs } = isNewRequest
+    ? await query.eq('merchant_id', pr.merchant_id)
+    : await query.eq('customer_id', pr.customer_id);
+
+  const points = Number(pr.points_earned) || 0;
+  const payload = JSON.stringify(
+    isNewRequest
+      ? {
+          title: '🔔 Yeni Puan Talebi',
+          body: `${pr.customer_phone} puan bekliyor.`,
+          tag: `point-request-${pr.id}`,
+          url: '/panel',
+        }
+      : {
+          title: `✅ ${pr.merchants?.store_name || 'Onkatı'} - İşlem Tamamlandı`,
+          body: points >= 0 ? `+${points} puan hesabınıza yüklendi.` : `${Math.abs(points)} puan harcandı.`,
+          tag: `point-result-${pr.id}`,
+          url: '/panel',
+        }
+  );
+  const result = await sendToSubscriptions(supabase, subs || [], payload);
+  return jsonResponse({ success: true, ...result });
+}
+
 // ---- Main Handler ----
 
 Deno.serve(async (req) => {
@@ -342,6 +408,11 @@ Deno.serve(async (req) => {
       });
     }
 
+    const body = await req.json().catch(() => ({}));
+    if (body?.type === 'point_request' || body?.type === 'point_request_completed') {
+      return await handlePointRequestPush(supabase, user.id, body);
+    }
+
     // Esnaf olduğunu doğrula
     const { data: merchant } = await supabase
       .from('merchants')
@@ -356,7 +427,6 @@ Deno.serve(async (req) => {
       });
     }
 
-    const body = await req.json();
     const { campaign_id, title, message } = body;
 
     if (!campaign_id) {
@@ -386,7 +456,8 @@ Deno.serve(async (req) => {
     const { data: subscriptions } = await supabase
       .from('push_subscriptions')
       .select('id, endpoint, subscription_json, customer_id')
-      .eq('is_active', true);
+      .eq('is_active', true)
+      .not('customer_id', 'is', null);
 
     if (!subscriptions || subscriptions.length === 0) {
       return new Response(JSON.stringify({

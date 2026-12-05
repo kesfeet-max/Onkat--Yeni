@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
+import './lib/soundService';
 import { Layout } from './components/Layout';
 import { RedirectProvider } from './components/RedirectHandler';
 import { ScrollToTop } from './components/ScrollToTop';

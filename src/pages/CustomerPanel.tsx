@@ -30,6 +30,9 @@ import { BrandLogo } from '../components/BrandLogo';
 import { scrollWindowToTop } from '../components/ScrollToTop';
 import { useAuth } from '../auth/AuthContext';
 import { supabase } from '../lib/supabase';
+import { playSound } from '../lib/soundService';
+import { enablePush } from '../lib/push-notifications';
+import { NotificationControls } from '../components/NotificationControls';
 import { toast } from '../lib/toast';
 import { formatCurrency, formatDate } from '../lib/utils';
 import { QREngine, CameraFacing, getSavedCameraPreference } from '../lib/qr-engine';
@@ -232,6 +235,7 @@ export function CustomerPanel() {
   };
 
   // ============ DUYURU FONKSİYONLARI ============
+  const prevUnreadRef = useRef<number | null>(null);
   const fetchNotifications = async () => {
     setLoadingNotifications(true);
     try {
@@ -240,7 +244,10 @@ export function CustomerPanel() {
       if (!error && r?.success) {
         const notifs = r.notifications || [];
         setNotifications(notifs);
-        setUnreadCount(notifs.filter((n: any) => !n.is_read).length);
+        const unread = notifs.filter((n: any) => !n.is_read).length;
+        if (prevUnreadRef.current !== null && unread > prevUnreadRef.current) playSound('notification');
+        prevUnreadRef.current = unread;
+        setUnreadCount(unread);
       }
     } catch {
       // RPC henüz yoksa sessizce devam
@@ -271,84 +278,14 @@ export function CustomerPanel() {
     }
   };
 
-  // Push Bildirim İzni İste ve Abone Ol
+  // Push Bildirim İzni İste ve Abone Ol (ortak servis)
   const handleEnablePushNotifications = async () => {
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-      toast.error('Tarayıcınız push bildirimleri desteklemiyor');
-      return;
-    }
-
     setPushSubscribing(true);
-    try {
-      const permission = await Notification.requestPermission();
-      setPushPermission(permission);
-
-      if (permission === 'granted') {
-        // Service Worker hazır olana kadar bekle
-        const registration = await navigator.serviceWorker.ready;
-
-        // Mevcut subscription varsa al, yoksa VAPID key ile yeni oluştur
-        let subscription = await registration.pushManager.getSubscription();
-
-        if (!subscription) {
-          // VAPID Public Key ile yeni push subscription oluştur
-          const VAPID_PUBLIC_KEY = 'BIxuUF2hX4othdNdGzQ1tq5UMUuaIDE7lIiLUtELBqkR0qVipkEPlL8YM442ilG-TsSgCwJeCTvvFoFUauMHApE';
-          const urlBase64ToUint8Array = (base64String: string): Uint8Array => {
-            const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-            const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-            const rawData = window.atob(base64);
-            const outputArray = new Uint8Array(rawData.length);
-            for (let i = 0; i < rawData.length; ++i) {
-              outputArray[i] = rawData.charCodeAt(i);
-            }
-            return outputArray;
-          };
-
-          subscription = await registration.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-          });
-        }
-
-        // Subscription'ı sunucuya kaydet (gerçek push için endpoint gerekli)
-        if (subscription) {
-          const { error: subError } = await supabase.rpc('push_abonelik_kaydet', {
-            p_subscription: JSON.stringify(subscription.toJSON()),
-            p_endpoint: subscription.endpoint,
-          });
-          if (subError) {
-            console.warn('[Push] Abonelik kayıt hatası:', subError);
-          } else {
-            console.log('[Push] Abonelik başarıyla kaydedildi:', subscription.endpoint);
-          }
-        }
-
-        toast.success('Bildirimler açıldı! Artık kampanya bildirimleri alacaksınız.');
-
-        // Test bildirimi gönder — data.url zorunlu, yoksa tarayıcı "URL kopyala" gösterir
-        await registration.showNotification('🔔 Onkatı Bildirimleri Aktif!', {
-          body: 'Artık esnaflardan gelen kampanya bildirimlerini anında alacaksınız.',
-          icon: '/assets/onkati-pwa-192.png?v=3',
-          badge: '/assets/onkati-pwa-192.png?v=3',
-          vibrate: [200, 100, 200],
-          tag: 'push-enabled-test',
-          renotify: true,
-          silent: false,
-          data: {
-            url: '/panel',
-            openUrl: '/panel',
-            timestamp: Date.now()
-          },
-        });
-      } else if (permission === 'denied') {
-        toast.error('Bildirim izni reddedildi. Tarayıcı ayarlarından izin verebilirsiniz.');
-      }
-    } catch (err: any) {
-      toast.error('Bildirim ayarlanırken hata oluştu');
-      console.warn('Push notification error:', err);
-    } finally {
-      setPushSubscribing(false);
-    }
+    const res = await enablePush();
+    setPushSubscribing(false);
+    if ('Notification' in window) setPushPermission(Notification.permission);
+    if (res.ok) toast.success('Bildirimler açıldı! Artık kampanya bildirimleri alacaksınız.');
+    else toast.error(res.error || 'Bildirim ayarlanırken hata oluştu');
   };
 
   // Sayfa yüklendiğinde push durumunu kontrol et
@@ -357,6 +294,14 @@ export function CustomerPanel() {
       setPushPermission(Notification.permission);
     }
   }, []);
+
+  // Yeni duyuruları arka planda kontrol et (yeni duyuruda ses çalar)
+  useEffect(() => {
+    if (!customer?.id) return;
+    const timer = window.setInterval(() => void fetchNotifications(), 20000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer?.id]);
 
   // Realtime
   useEffect(() => {
@@ -421,6 +366,7 @@ export function CustomerPanel() {
 
       setLatestNotification(notification);
       setShowNotification(true);
+      playSound(tx.type === 'earn' ? 'success' : 'notification');
       setTimeout(() => setShowNotification(false), 8000);
 
       fetchStoreBalances();
@@ -1424,6 +1370,11 @@ export function CustomerPanel() {
         )}
 
         {/* Duyurular Tab */}
+        {activeTab === 'duyurular' && (
+          <div className="mb-4">
+            <NotificationControls />
+          </div>
+        )}
         {activeTab === 'duyurular' && (
           <div className="space-y-4">
             {/* Push Bildirim İzin Banner'ı */}

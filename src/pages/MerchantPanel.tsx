@@ -56,7 +56,8 @@ import { scrollWindowToTop } from '../components/ScrollToTop';
 import { resolveMerchantSubscription, buildStoreCode } from '../lib/subscription';
 import { StorePosterSection } from '../components/StorePosterSection';
 import { PendingPointRequests } from '../components/PendingPointRequests';
-import { completePointRequest, type PointRequest } from '../lib/pointRequests';
+import { completePointRequest, listPendingPointRequests, notifyPointRequestPush, POINT_REQUEST_POLL_MS, type PointRequest } from '../lib/pointRequests';
+import { playSound } from '../lib/soundService';
 import {
   PHONE_LENGTH,
   normalizePhoneInput,
@@ -982,11 +983,35 @@ export function MerchantPanel() {
     }
   };
 
+  // İşlem sekmesi dışındaki esnaf sayfalarında da yeni talep gelince ses çal
+  const otherTabSeenRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (activeTab === 'islem') {
+      otherTabSeenRef.current = null;
+      return;
+    }
+    const check = async () => {
+      const res = await listPendingPointRequests();
+      if (!res.success) return;
+      const seen = otherTabSeenRef.current;
+      if (seen && res.data.some((r) => !seen.has(r.id))) {
+        playSound('request');
+        toast.info('Yeni puan talebi', 'İşlem sayfasında bekleyen talep var.');
+      }
+      otherTabSeenRef.current = new Set(res.data.map((r) => r.id));
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), POINT_REQUEST_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [activeTab]);
+
   /** Seçili puan talebini, mevcut işlem tamamlandıktan sonra kapatır. */
   const finishActiveRequest = async (purchaseAmount: number | null, points: number) => {
+    playSound('success');
     if (!activeRequest) return;
     const res = await completePointRequest(activeRequest.id, purchaseAmount, points);
     if (!res.success) toast.error('Talep kapatılamadı', res.error);
+    else notifyPointRequestPush('point_request_completed', activeRequest.id);
     setActiveRequest(null);
     setRequestsRefreshKey((k) => k + 1);
   };

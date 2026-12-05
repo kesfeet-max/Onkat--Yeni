@@ -60,3 +60,10 @@ export function completePointRequest(requestId: string, purchaseAmount: number |
     p_points: points,
   }, () => true);
 }
+
+/** Arka plan push bildirimini tetikler (uygulama kapalıyken karşı tarafa bildirim düşer). */
+export function notifyPointRequestPush(type: 'point_request' | 'point_request_completed', requestId: string) {
+  void supabase.functions
+    .invoke('push-send', { body: { type, request_id: requestId } })
+    .catch(() => undefined);
+}

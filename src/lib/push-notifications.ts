@@ -60,6 +60,56 @@ export async function subscribeToPush(): Promise<PushSubscription | null> {
   }
 }
 
+/** iPhone / iPad (iPadOS masaüstü modu dahil) mı? */
+export function isIos(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+/** Uygulama ana ekrandan (PWA) mı açıldı? */
+export function isStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+}
+
+/**
+ * Bildirim izni ister, VAPID ile push aboneliği oluşturur ve sunucuya kaydeder.
+ * Kullanıcı dokunuşu içinde çağrılmalıdır (iOS zorunluluğu).
+ */
+export async function enablePush(): Promise<{ ok: boolean; error?: string }> {
+  if (!isPushSupported()) {
+    return {
+      ok: false,
+      error: isIos() && !isStandalone()
+        ? "iPhone'da bildirim için önce Paylaş > Ana Ekrana Ekle yapın ve uygulamayı ana ekrandan açın."
+        : 'Tarayıcınız bildirimleri desteklemiyor.',
+    };
+  }
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      return { ok: false, error: 'Bildirim izni verilmedi. Tarayıcı / telefon ayarlarından izin verebilirsiniz.' };
+    }
+    if (!navigator.serviceWorker.controller) {
+      await navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    }
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+      });
+    }
+    const saved = await saveSubscriptionToServer(subscription);
+    if (!saved) return { ok: false, error: 'Bildirim aboneliği kaydedilemedi. Lütfen tekrar deneyin.' };
+    return { ok: true };
+  } catch (err) {
+    console.warn('Push subscription hatası:', err);
+    return { ok: false, error: 'Bildirim ayarlanırken hata oluştu.' };
+  }
+}
+
 /**
  * Push subscription'ı Supabase'e kaydet
  */
@@ -133,11 +183,11 @@ export async function triggerCampaignNotification(campaignTitle: string, campaig
 /**
  * Base64 URL string'i Uint8Array'e çevir (VAPID key için)
  */
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
-  const outputArray = new Uint8Array(rawData.length);
+  const outputArray = new Uint8Array(new ArrayBuffer(rawData.length));
   for (let i = 0; i < rawData.length; ++i) {
     outputArray[i] = rawData.charCodeAt(i);
   }
