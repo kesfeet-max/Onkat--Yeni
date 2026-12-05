@@ -40,6 +40,10 @@ export function RecentEarnTransactions({ transactions, onCancelled }: Props) {
     try {
       const { data, error } = await supabase.rpc('esnaf_puan_yukleme_iptal', { p_transaction_id: tx.id });
       const r = data as any;
+      if (error && /schema cache|does not exist|Could not find the function/i.test(error.message)) {
+        toast.error('İptal özelliği henüz kurulmadı', 'cancel_earn_transaction.sql betiğini Supabase SQL Editor\'da çalıştırın.');
+        return;
+      }
       if (error || !r?.success) {
         toast.error('İptal edilemedi', r?.error || error?.message || 'Lütfen tekrar deneyin.');
         return;

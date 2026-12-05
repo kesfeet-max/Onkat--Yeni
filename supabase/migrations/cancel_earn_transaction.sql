@@ -95,3 +95,6 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.musteri_islem_gecmisi(integer) TO authenticated;
+
+-- Supabase API şema önbelleğini yenile (fonksiyon hemen bulunabilsin)
+NOTIFY pgrst, 'reload schema';
