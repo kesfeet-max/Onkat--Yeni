@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Phone, Lock, AlertCircle, User, Store, Loader2 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { CustomerPhoneAuthForm } from '../components/CustomerPhoneAuthForm';
+import { getPostLoginRedirect } from '../lib/authRedirect';
 import { useAuth } from '../auth/AuthContext';
 import { PHONE_LENGTH, normalizePhoneInput, validatePhone } from '../lib/validation';
 
@@ -114,7 +115,7 @@ export function LoginPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (user) navigate('/panel');
+    if (user) navigate(getPostLoginRedirect(new URLSearchParams(window.location.search).get('redirect')), { replace: true });
   }, [user, navigate]);
 
   return (

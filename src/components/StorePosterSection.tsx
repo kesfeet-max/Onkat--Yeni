@@ -1,8 +1,36 @@
-import { useMemo, useRef, useState } from 'react';
-import { Printer, Loader2, Download, Ruler, Info } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import QRCode from 'qrcode';
+import { Printer, Loader2, Download, Ruler, Info, Nfc, Copy, Check } from 'lucide-react';
 
 /** Esnafın kasasına asacağı hazır afiş görseli (public/assets altında). */
-export const POSTER_IMAGE_SRC = '/assets/kasa-afisi-onkati-puan.png';
+export const POSTER_IMAGE_SRC = '/assets/kasa-afisi-checkin.jpg';
+
+/** Şablondaki "QR OKUT" kare alanı (896×1199 görsel piksel koordinatları). */
+const QR_BOX = { x: 201, y: 361, size: 238 };
+
+/** Afiş şablonunun üzerine işletmeye özel /checkin QR kodunu basar ve PNG data URL döndürür. */
+async function renderPosterWithQr(checkinUrl: string): Promise<string> {
+  const img = new Image();
+  img.src = POSTER_IMAGE_SRC;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas-unavailable');
+  ctx.drawImage(img, 0, 0);
+  const sx = canvas.width / 896;
+  const sy = canvas.height / 1199;
+  const x = QR_BOX.x * sx;
+  const y = QR_BOX.y * sy;
+  const size = QR_BOX.size * Math.min(sx, sy);
+  const qrCanvas = document.createElement('canvas');
+  await QRCode.toCanvas(qrCanvas, checkinUrl, { margin: 1, width: Math.round(size), errorCorrectionLevel: 'M' });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x - 2, y - 2, size + 4, size + 4);
+  ctx.drawImage(qrCanvas, x, y, size, size);
+  return canvas.toDataURL('image/png');
+}
 
 /** Baskı için desteklenen standart afiş boyutları. */
 interface PosterSize {
@@ -123,11 +151,38 @@ export function StorePosterSection({ storeCode, storeName }: StorePosterSectionP
     [selectedSizeId]
   );
 
-  /** Afiş görselinin tam (absolute) adresi — yazdırma penceresinde gereklidir. */
-  const absoluteImageUrl = useMemo(() => {
-    if (typeof window === 'undefined') return POSTER_IMAGE_SRC;
-    return `${window.location.origin}${POSTER_IMAGE_SRC}`;
-  }, []);
+  const checkinUrl = useMemo(() => {
+    const origin = typeof window === 'undefined' ? 'https://onkati.com' : window.location.origin;
+    return `${origin}/checkin/${storeCode || ''}`;
+  }, [storeCode]);
+  const [posterUrl, setPosterUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!storeCode) return;
+    let cancelled = false;
+    renderPosterWithQr(checkinUrl)
+      .then((url) => !cancelled && setPosterUrl(url))
+      .catch(() => !cancelled && setError('Afiş QR kodu oluşturulamadı. Sayfayı yenileyip tekrar deneyin.'));
+    return () => {
+      cancelled = true;
+    };
+  }, [checkinUrl, storeCode]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(checkinUrl);
+    } catch {
+      const input = document.createElement('textarea');
+      input.value = checkinUrl;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      input.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  };
 
   /** İndirilen dosya için okunabilir bir ad üretir. */
   const downloadFileName = useMemo(() => {
@@ -153,7 +208,8 @@ export function StorePosterSection({ storeCode, storeName }: StorePosterSectionP
     setError(null);
     setPreparing(true);
 
-    const html = buildPrintHtml(selectedSize, absoluteImageUrl);
+    if (!posterUrl) return;
+    const html = buildPrintHtml(selectedSize, posterUrl);
 
     try {
       // Önceki yazdırma iframe'i varsa temizle
@@ -230,7 +286,7 @@ export function StorePosterSection({ storeCode, storeName }: StorePosterSectionP
         <div className="bg-gradient-to-b from-primary-700 to-primary-800 px-4 py-5">
           <div className="mx-auto max-w-[280px] rounded-xl overflow-hidden bg-white shadow-2xl ring-4 ring-secondary-400/40">
             <img
-              src={POSTER_IMAGE_SRC}
+              src={posterUrl || POSTER_IMAGE_SRC}
               alt="Onkatı kasa afişi ön izlemesi — Onkatı Puanlarınızı Alın, kare kodu okutun"
               className="w-full h-auto block"
               loading="lazy"
@@ -273,7 +329,7 @@ export function StorePosterSection({ storeCode, storeName }: StorePosterSectionP
           {/* Yazdır / PDF butonu */}
           <button
             onClick={handlePrint}
-            disabled={preparing}
+            disabled={preparing || !posterUrl}
             className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold hover:from-emerald-700 hover:to-teal-700 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-emerald-200 transition"
           >
             {preparing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Printer className="w-5 h-5" />}
@@ -282,13 +338,40 @@ export function StorePosterSection({ storeCode, storeName }: StorePosterSectionP
 
           {/* Görseli doğrudan indirme */}
           <a
-            href={POSTER_IMAGE_SRC}
+            href={posterUrl || undefined}
             download={downloadFileName}
+            aria-disabled={!posterUrl}
             className="w-full py-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100 flex items-center justify-center gap-2 transition"
           >
             <Download className="w-5 h-5" />
             Afiş Görselini İndir (PNG)
           </a>
+
+          {/* NFC etiketi için kopyalanabilir bağlantı */}
+          <div className="rounded-xl border border-primary-100 bg-primary-50 p-4">
+            <p className="flex items-center gap-2 text-sm font-bold text-gray-800 mb-2">
+              <Nfc className="w-4 h-4 text-primary-700" />
+              NFC Etiketi Bağlantısı
+            </p>
+            <div className="flex gap-2">
+              <input
+                readOnly
+                value={checkinUrl}
+                onFocus={(e) => e.target.select()}
+                aria-label="NFC etiketi bağlantısı"
+                className="flex-1 min-w-0 px-3 py-2.5 rounded-lg border border-gray-200 bg-white text-xs font-mono text-gray-800"
+              />
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="px-4 rounded-lg bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 flex items-center gap-1.5 transition"
+              >
+                {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                {copied ? 'Kopyalandı' : 'Kopyala'}
+              </button>
+            </div>
+            <p className="text-xs text-gray-500 mt-2">Bu bağlantıyı NFC etiketinize yazın; müşteri telefonunu dokundurunca puan talebi kasanıza düşer.</p>
+          </div>
 
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">

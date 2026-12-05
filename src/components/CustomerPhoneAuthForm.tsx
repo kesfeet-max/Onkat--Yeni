@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { getPostLoginRedirect } from '../lib/authRedirect';
 import { Phone, AlertCircle, Loader2, ShieldCheck, FileText, Shield } from 'lucide-react';
 import { LegalModal } from './LegalModal';
 import { KVKKContent, MusteriKosullariContent } from './LegalTexts';
@@ -55,6 +56,7 @@ function LegalLink({ onOpen, children }: { onOpen: () => void; children: React.R
 export function CustomerPhoneAuthForm() {
   const { signInCustomerWithPhone } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [phone, setPhone] = useState('');
   const [phoneError, setPhoneError] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export function CustomerPhoneAuthForm() {
       result.isNew ? 'Hoş geldiniz!' : 'Tekrar hoş geldiniz!',
       result.isNew ? 'Hesabınız oluşturuldu' : result.fullName || undefined
     );
-    navigate('/panel');
+    navigate(getPostLoginRedirect(searchParams.get('redirect')), { replace: true });
   };
 
   return (

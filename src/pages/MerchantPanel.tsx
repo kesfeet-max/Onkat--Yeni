@@ -55,6 +55,8 @@ import { BrandLogo } from '../components/BrandLogo';
 import { scrollWindowToTop } from '../components/ScrollToTop';
 import { resolveMerchantSubscription, buildStoreCode } from '../lib/subscription';
 import { StorePosterSection } from '../components/StorePosterSection';
+import { PendingPointRequests } from '../components/PendingPointRequests';
+import { completePointRequest, type PointRequest } from '../lib/pointRequests';
 import {
   PHONE_LENGTH,
   normalizePhoneInput,
@@ -177,6 +179,8 @@ export function MerchantPanel() {
   // Müşteri numarası ile işlem
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
+  const [activeRequest, setActiveRequest] = useState<PointRequest | null>(null);
+  const [requestsRefreshKey, setRequestsRefreshKey] = useState(0);
 
   const merchant = profile as any;
   /**
@@ -978,6 +982,15 @@ export function MerchantPanel() {
     }
   };
 
+  /** Seçili puan talebini, mevcut işlem tamamlandıktan sonra kapatır. */
+  const finishActiveRequest = async (purchaseAmount: number | null, points: number) => {
+    if (!activeRequest) return;
+    const res = await completePointRequest(activeRequest.id, purchaseAmount, points);
+    if (!res.success) toast.error('Talep kapatılamadı', res.error);
+    setActiveRequest(null);
+    setRequestsRefreshKey((k) => k + 1);
+  };
+
   const handlePuanYukle = async () => {
     if (!customerInfo || !amount) return;
     const numAmount = parseFloat(amount);
@@ -1030,6 +1043,7 @@ export function MerchantPanel() {
       setCustomerInfo(prev => prev ? { ...prev, store_balance: r.new_balance } : null);
       setAmount('');
       setActionMode('idle');
+      await finishActiveRequest(numAmount, Number(r.points) || 0);
       fetchTransactions();
       fetchMyCustomers();
     } catch (err: any) {
@@ -1095,6 +1109,7 @@ export function MerchantPanel() {
       setCustomerInfo(prev => prev ? { ...prev, store_balance: r.new_balance } : null);
       setAmount('');
       setActionMode('idle');
+      await finishActiveRequest(null, -numPoints);
       fetchTransactions();
       fetchMyCustomers();
     } catch (err: any) {
@@ -1113,26 +1128,38 @@ export function MerchantPanel() {
   /** Esnaf müşterinin telefon numarasını yazarak müşteriyi ve bu dükkandaki puanını bulur. */
   const handlePhoneLookup = async (e: React.FormEvent) => {
     e.preventDefault();
-    const phoneResult = validatePhone(lookupPhone);
+    setActiveRequest(null);
+    await lookupCustomerByPhone(lookupPhone);
+  };
+
+  /** Bekleyen talep kartı seçilince mevcut puan yükleme/harcama formunu o müşteriyle açar. */
+  const handleSelectRequest = async (request: PointRequest) => {
+    setActiveRequest(request);
+    const found = await lookupCustomerByPhone(request.customer_phone);
+    if (!found) setActiveRequest(null);
+  };
+
+  const lookupCustomerByPhone = async (rawPhone: string): Promise<boolean> => {
+    const phoneResult = validatePhone(rawPhone);
     if (!phoneResult.valid) {
       setMessage({ type: 'error', text: phoneResult.message || 'Geçerli bir telefon numarası girin' });
-      return;
+      return false;
     }
 
     setLookingUp(true);
     setMessage(null);
     try {
       const { data, error } = await supabase.rpc('esnaf_musteri_telefon_ile_bul', {
-        p_phone: normalizePhoneInput(lookupPhone),
+        p_phone: normalizePhoneInput(rawPhone),
       });
       const r = data as any;
       if (error) {
         setMessage({ type: 'error', text: 'Müşteri aranamadı: ' + error.message });
-        return;
+        return false;
       }
       if (!r?.success) {
         setMessage({ type: 'error', text: r?.error || 'Müşteri bulunamadı' });
-        return;
+        return false;
       }
 
       setCustomerInfo({
@@ -1146,14 +1173,17 @@ export function MerchantPanel() {
       setLastResult(null);
       setLookupPhone('');
       toast.success('Müşteri Bulundu', r.customer_name);
+      return true;
     } catch {
       setMessage({ type: 'error', text: 'Bağlantı hatası. Lütfen tekrar deneyin.' });
+      return false;
     } finally {
       setLookingUp(false);
     }
   };
 
   const resetCustomer = () => {
+    setActiveRequest(null);
     setCustomerInfo(null);
     setActionMode('idle');
     setAmount('');
@@ -1293,6 +1323,11 @@ export function MerchantPanel() {
 
         {activeTab === 'islem' && subscription.isActive && (
           <div className="space-y-4">
+            <PendingPointRequests
+              selectedId={activeRequest?.id ?? null}
+              refreshKey={requestsRefreshKey}
+              onSelect={handleSelectRequest}
+            />
             {!customerInfo ? (
               <>
                 {/* Müşteri Numarası ile Puan Yükle / Harca */}

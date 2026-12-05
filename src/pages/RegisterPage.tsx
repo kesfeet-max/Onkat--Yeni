@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BrandLogo } from '../components/BrandLogo';
 import { CustomerPhoneAuthForm } from '../components/CustomerPhoneAuthForm';
+import { getPostLoginRedirect } from '../lib/authRedirect';
 import { Phone, Lock, User, Building2, AlertCircle, Store, Eye, EyeOff, CheckCircle } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import {
@@ -231,7 +232,7 @@ export function RegisterPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (user) navigate('/panel');
+    if (user) navigate(getPostLoginRedirect(new URLSearchParams(window.location.search).get('redirect')), { replace: true });
   }, [user, navigate]);
 
   return (

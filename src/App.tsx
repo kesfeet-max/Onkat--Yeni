@@ -16,6 +16,7 @@ import { KVKKPage } from './pages/KVKKPage';
 import { MusteriKosullariPage } from './pages/MusteriKosullariPage';
 import { EsnafKosullariPage } from './pages/EsnafKosullariPage';
 import { GizlilikPage } from './pages/GizlilikPage';
+import { CheckinPage } from './pages/CheckinPage';
 import { ADMIN_PANEL_PATH, ADMIN_LOGIN_PATH } from './lib/admin-routes';
 
 function App() {
@@ -43,6 +44,7 @@ function App() {
               <Route path={ADMIN_LOGIN_PATH} element={<AdminLoginPage />} />
               <Route path="/test-qr" element={<QRTestPage />} />
               <Route path="/magaza/:id" element={<StorePage />} />
+              <Route path="/checkin/:code" element={<CheckinPage />} />
               <Route path="/yasal/kvkk" element={<KVKKPage />} />
               <Route path="/yasal/musteri-kosullari" element={<MusteriKosullariPage />} />
               <Route path="/yasal/esnaf-kosullari" element={<EsnafKosullariPage />} />
