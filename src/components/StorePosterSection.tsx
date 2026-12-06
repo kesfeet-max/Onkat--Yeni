@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Printer, Loader2, Download, Ruler, Info, Nfc, Copy, Check } from 'lucide-react';
 
+/** Mağazaya özel check-in bağlantısı (QR ve NFC için). */
+export function buildCheckinUrl(storeCode?: string): string {
+  return `https://onkati.com/checkin/${storeCode || ''}`;
+}
+
 /** Esnafın kasasına asacağı hazır afiş görseli (public/assets altında). */
 export const POSTER_IMAGE_SRC = '/assets/kasa-afisi-checkin.jpg';
 
@@ -157,8 +162,7 @@ export function StorePosterSection({ storeCode, storeName }: StorePosterSectionP
   );
 
   const checkinUrl = useMemo(() => {
-    const origin = typeof window === 'undefined' ? 'https://onkati.com' : window.location.origin;
-    return `${origin}/checkin/${storeCode || ''}`;
+    return buildCheckinUrl(storeCode);
   }, [storeCode]);
   const [posterUrl, setPosterUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);

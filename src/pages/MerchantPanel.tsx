@@ -54,7 +54,6 @@ import { SubscriptionTab } from '../components/SubscriptionTab';
 import { BrandLogo } from '../components/BrandLogo';
 import { scrollWindowToTop } from '../components/ScrollToTop';
 import { resolveMerchantSubscription, buildStoreCode } from '../lib/subscription';
-import { StorePosterSection } from '../components/StorePosterSection';
 import { PendingPointRequests } from '../components/PendingPointRequests';
 import { RecentEarnTransactions } from '../components/RecentEarnTransactions';
 import { completePointRequest, listPendingPointRequests, notifyPointRequestPush, POINT_REQUEST_POLL_MS, type PointRequest } from '../lib/pointRequests';
@@ -2670,12 +2669,6 @@ export function MerchantPanel() {
                 <strong>Not:</strong> Puan oranları 1-25 arasında olmalıdır. Nakit ödemeler genellikle daha yüksek oran alır.
               </p>
             </div>
-
-            {/* Kasa Afişim ve QR Kodum — hazır afiş ön izleme, boyut seçimi ve yazdırma */}
-            <StorePosterSection
-              storeCode={merchantStoreCode}
-              storeName={merchant?.store_name}
-            />
           </div>
             )}
 

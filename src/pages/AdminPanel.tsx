@@ -26,7 +26,10 @@ import {
   AlertTriangle,
   BadgeDollarSign,
   CalendarClock,
+  Copy,
 } from 'lucide-react';
+import { StorePosterSection, buildCheckinUrl } from '../components/StorePosterSection';
+import { LegalModal } from '../components/LegalModal';
 import { supabase } from '../lib/supabase';
 import { formatCurrency, formatDate } from '../lib/utils';
 import {
@@ -267,6 +270,22 @@ export function AdminPanel() {
   const [detailStats, setDetailStats] = useState<DetailStats | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const navigate = useNavigate();
+  const [posterMerchant, setPosterMerchant] = useState<{ code: string; name: string } | null>(null);
+
+  const copyCheckinLink = async (code: string) => {
+    const url = buildCheckinUrl(code);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const input = document.createElement('textarea');
+      input.value = url;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      input.remove();
+    }
+    window.alert(`Kopyalandı: ${url}`);
+  };
 
   useEffect(() => {
     checkAdmin();
@@ -1591,6 +1610,23 @@ export function AdminPanel() {
                             <div>
                               <p className="text-sm font-medium text-gray-900">{merchant.store_name}</p>
                               <p className="text-xs font-mono font-bold text-primary-600">{buildStoreCode(merchant.store_id)}</p>
+                              <div className="flex gap-1.5 mt-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => copyCheckinLink(buildStoreCode(merchant.store_id))}
+                                  title={buildCheckinUrl(buildStoreCode(merchant.store_id))}
+                                  className="flex items-center gap-1 px-2 py-1 rounded-md bg-primary-50 text-primary-700 text-[11px] font-semibold hover:bg-primary-100"
+                                >
+                                  <Copy className="w-3 h-3" /> Link
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPosterMerchant({ code: buildStoreCode(merchant.store_id), name: merchant.store_name })}
+                                  className="flex items-center gap-1 px-2 py-1 rounded-md bg-secondary-100 text-primary-900 text-[11px] font-semibold hover:bg-secondary-200"
+                                >
+                                  <QrCode className="w-3 h-3" /> QR / Afiş
+                                </button>
+                              </div>
                             </div>
                           </td>
                           <td className="px-4 py-3 text-sm text-gray-600">{merchant.full_name || '-'}</td>
@@ -2136,6 +2172,16 @@ export function AdminPanel() {
           </div>
         </div>
       )}
+      <LegalModal
+        open={posterMerchant !== null}
+        title={posterMerchant ? `${posterMerchant.name} — ${posterMerchant.code}` : ''}
+        icon={<QrCode className="w-4 h-4 text-primary-700" />}
+        onClose={() => setPosterMerchant(null)}
+      >
+        {posterMerchant && (
+          <StorePosterSection key={posterMerchant.code} storeCode={posterMerchant.code} storeName={posterMerchant.name} />
+        )}
+      </LegalModal>
     </div>
   );
 }
