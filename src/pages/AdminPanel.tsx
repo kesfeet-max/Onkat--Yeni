@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { StorePosterSection, buildCheckinUrl } from '../components/StorePosterSection';
 import { LegalModal } from '../components/LegalModal';
+import { KvkkLogsTab } from '../components/KvkkLogsTab';
 import { supabase } from '../lib/supabase';
 import { formatCurrency, formatDate } from '../lib/utils';
 import {
@@ -108,7 +109,7 @@ interface TransactionData {
   merchants: { store_name: string; store_id: number } | null;
 }
 
-type TabType = 'overview' | 'customers' | 'merchants' | 'transactions' | 'settings';
+type TabType = 'overview' | 'customers' | 'merchants' | 'transactions' | 'kvkk' | 'settings';
 
 /** Esnaf detay modalında gösterilen, gerçek işlemlerden hesaplanan özet. */
 interface DetailStats {
@@ -1231,6 +1232,7 @@ export function AdminPanel() {
             { id: 'merchants', label: 'Esnaf', icon: Store },
             { id: 'customers', label: 'Müşteriler', icon: Users },
             { id: 'transactions', label: 'İşlemler', icon: QrCode },
+            { id: 'kvkk', label: 'KVKK Logları', icon: Shield },
             { id: 'settings', label: 'Ayarlar', icon: Settings },
           ].map(tab => (
             <button
@@ -1821,6 +1823,8 @@ export function AdminPanel() {
                 </div>
               </div>
             )}
+
+            {activeTab === 'kvkk' && <KvkkLogsTab />}
 
             {activeTab === 'settings' && (
               <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6">

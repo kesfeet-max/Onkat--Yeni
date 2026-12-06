@@ -148,6 +148,16 @@ Deno.serve(async (req: Request) => {
       } else {
         isNew = true;
         customerName = fullName;
+
+        // KVKK / Kullanım Koşulları onay kaydı (kayıt anında; hata girişi engellemez)
+        const { data: created } = await admin.from('customers').select('id').eq('phone', phone).maybeSingle();
+        const { error: consentError } = await admin.from('kvkk_consent_logs').insert({
+          customer_id: created?.id ?? null,
+          phone,
+          full_name: fullName === 'Müşteri' ? null : fullName,
+          consented_at: new Date().toISOString(),
+        });
+        if (consentError) console.error('KVKK consent log error:', consentError);
       }
     }
 
