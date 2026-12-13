@@ -118,7 +118,14 @@ Deno.serve(async (req: Request) => {
         return json({ success: false, error: 'Hesabınız askıya alınmıştır. Lütfen işletme ile iletişime geçin.' }, 403);
       }
     } else {
-      // 2) Kayıtlı değil → yalnızca telefon numarası ile anında kayıt
+      // 2) Kayıtlı değil → yeni hesap yalnızca KVKK / Kullanım Koşulları onayıyla açılır
+      if (body?.consent !== true) {
+        return json({
+          success: false,
+          consent_required: true,
+          error: 'Yeni hesap oluşturmak için Kullanım Koşulları ve KVKK onayı gereklidir.',
+        }, 400);
+      }
       userId = await createCustomerAuthUser(admin, phone, fullName);
 
       const { error: insertError } = await admin.from('customers').insert({

@@ -8,6 +8,7 @@ interface CustomerAuthResult {
   error?: string;
   isNew?: boolean;
   fullName?: string;
+  consentRequired?: boolean;
 }
 
 interface AuthContextType {
@@ -17,7 +18,7 @@ interface AuthContextType {
   loading: boolean;
   error: string | null;
   /** Müşteri: şifresiz, SMS'siz telefon girişi. Kayıtlı değilse ad soyad ile anında kayıt. */
-  signInCustomerWithPhone: (phone: string) => Promise<CustomerAuthResult>;
+  signInCustomerWithPhone: (phone: string, consent?: boolean) => Promise<CustomerAuthResult>;
   /** Esnaf: telefon numarası + şifre ile giriş. */
   signInMerchant: (phone: string, password: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
@@ -221,7 +222,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [fetchProfile, loadProfileFor, clearState]);
 
-  const signInCustomerWithPhone = useCallback(async (phone: string): Promise<CustomerAuthResult> => {
+  const signInCustomerWithPhone = useCallback(async (phone: string, consent = false): Promise<CustomerAuthResult> => {
     setError(null);
 
     try {
@@ -233,12 +234,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           apikey: anonKey,
           Authorization: `Bearer ${anonKey}`,
         },
-        body: JSON.stringify({ phone: normalizePhoneInput(phone) }),
+        body: JSON.stringify({ phone: normalizePhoneInput(phone), consent }),
       });
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data?.success || !data?.session) {
-        return { error: data?.error || 'Giriş yapılamadı. Lütfen tekrar deneyin.' };
+        return { error: data?.error || 'Giriş yapılamadı. Lütfen tekrar deneyin.', consentRequired: Boolean(data?.consent_required) };
       }
 
       const { data: sessionData, error: sessionError } = await supabase.auth.setSession({

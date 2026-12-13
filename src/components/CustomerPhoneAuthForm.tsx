@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getPostLoginRedirect } from '../lib/authRedirect';
 import { Phone, AlertCircle, Loader2, ShieldCheck, FileText, Shield } from 'lucide-react';
@@ -66,6 +67,31 @@ export function CustomerPhoneAuthForm() {
   const closeDoc = useCallback(() => setOpenDoc(null), []);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  /** true: kayıtlı üye (onay yok), false: yeni numara (onay zorunlu), null: bilinmiyor */
+  const [registered, setRegistered] = useState<boolean | null>(null);
+  const needsConsent = registered !== true;
+
+  const checkRegistered = useCallback(async (value: string): Promise<boolean | null> => {
+    try {
+      const { data, error } = await supabase.rpc('musteri_telefon_kayitli_mi', { p_phone: value });
+      return error || typeof data !== 'boolean' ? null : data;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Numara tamamlandığında kayıt durumunu kontrol et
+  useEffect(() => {
+    setRegistered(null);
+    if (!validatePhone(phone).valid) return;
+    let cancelled = false;
+    void checkRegistered(normalizePhoneInput(phone)).then((value) => {
+      if (!cancelled) setRegistered(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [phone, checkRegistered]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,14 +99,32 @@ export function CustomerPhoneAuthForm() {
 
     const phoneResult = validatePhone(phone);
     setPhoneError(phoneResult.valid ? null : phoneResult.message ?? null);
-    setConsentError(consent ? null : CONSENT_REQUIRED_MESSAGE);
-    if (!consent) toast.error(CONSENT_REQUIRED_MESSAGE);
-    if (!phoneResult.valid || !consent) return;
+    if (!phoneResult.valid) return;
 
     setLoading(true);
-    const result = await signInCustomerWithPhone(normalizePhoneInput(phone));
+    let isRegistered = registered;
+    if (isRegistered === null) {
+      isRegistered = await checkRegistered(normalizePhoneInput(phone));
+      setRegistered(isRegistered);
+    }
+
+    if (isRegistered !== true && !consent) {
+      setLoading(false);
+      setConsentError(CONSENT_REQUIRED_MESSAGE);
+      toast.error(CONSENT_REQUIRED_MESSAGE);
+      return;
+    }
+    setConsentError(null);
+
+    const result = await signInCustomerWithPhone(normalizePhoneInput(phone), consent);
     setLoading(false);
 
+    if (result.consentRequired) {
+      setRegistered(false);
+      setConsentError(CONSENT_REQUIRED_MESSAGE);
+      toast.error(CONSENT_REQUIRED_MESSAGE);
+      return;
+    }
     if (result.error) {
       setError(result.error);
       return;
@@ -128,6 +172,7 @@ export function CustomerPhoneAuthForm() {
         {phoneError && <p className="text-xs text-red-600 mt-1.5 font-semibold">{phoneError}</p>}
       </div>
 
+      {needsConsent && (
       <div>
         <label
           htmlFor="customer-legal-consent"
@@ -168,6 +213,7 @@ export function CustomerPhoneAuthForm() {
           </p>
         )}
       </div>
+      )}
 
       <button
         type="submit"
