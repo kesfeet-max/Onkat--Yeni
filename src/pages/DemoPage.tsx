@@ -28,14 +28,17 @@ const DEMO_STYLES = `
 }
 `;
 
-/**
- * Kasa sahnesi 4:5 oranındadır; afiş, pleksi standın içinde sol üstte durur.
- * NFC_TARGET afişteki sağ "TELEFONU YAKLAŞTIR" alanının sahne içindeki merkezidir.
- */
-const NFC_TARGET = { left: '47.5%', top: '31.5%' };
+/** Gerçek kahve dükkanı kasası fotoğrafı (864×1152, 3:4). */
+const SCENE_IMAGE = '/assets/demo-kahve-kasa.jpg';
+
+/** Fotoğraftaki pleksi standın afiş alanı (sahneye göre yüzde). */
+const POSTER_FRAME = { left: '17.4%', top: '34.7%', width: '40.3%' };
+
+/** Afişteki sağ "TELEFONU YAKLAŞTIR" (NFC) alanının sahne içindeki merkezi. */
+const NFC_TARGET = { left: '43.6%', top: '49.6%' };
 
 const PHONE_POSITION: Record<'rest' | 'reading' | 'notified', React.CSSProperties> = {
-  rest: { left: '82%', top: '80%', transform: 'translate(-50%, -50%) rotate(10deg) scale(1)' },
+  rest: { left: '82%', top: '82%', transform: 'translate(-50%, -50%) rotate(10deg) scale(1)' },
   reading: { ...NFC_TARGET, transform: 'translate(-50%, -50%) rotate(-8deg) scale(1)' },
   notified: { left: '50%', top: '50%', transform: 'translate(-50%, -50%) rotate(0deg) scale(2)' },
 };
@@ -176,26 +179,28 @@ export function DemoPage() {
 
           {view === 'kasa' ? (
             <>
-              <div className="relative w-full max-w-[560px] mx-auto aspect-[4/5] overflow-hidden rounded-3xl bg-gradient-to-b from-amber-50 via-orange-50 to-amber-100 shadow-xl select-none">
-                {/* Tezgah */}
-                <div className="absolute inset-x-0 bottom-0 h-[28%] bg-gradient-to-b from-amber-700 to-amber-900">
-                  <div className="h-2 bg-amber-500/70" />
-                </div>
-                {/* Pleksi stand ayağı */}
-                <div className="absolute left-[12%] top-[69%] w-[50%] h-[3.5%] rounded-b-md bg-white/60 border border-white/80 shadow" />
+              <div className="relative w-full max-w-[560px] mx-auto aspect-[3/4] overflow-hidden rounded-3xl bg-amber-900 shadow-xl select-none">
+                {/* Gerçek kahve dükkanı kasası: ahşap tezgah, POS, öğütücü ve espresso makinesi */}
+                <img
+                  src={SCENE_IMAGE}
+                  alt="Kahve dükkanı kasa tezgahı"
+                  className="absolute inset-0 w-full h-full object-cover"
+                  draggable={false}
+                />
 
-                {/* Pleksi stand içinde kasa afişi */}
-                <div className="absolute left-[6%] top-[4%] w-[62%] p-[3%] rounded-lg bg-white/35 border border-white/80 shadow-2xl backdrop-blur-sm">
-                  <button
-                    type="button"
-                    onClick={startScan}
-                    disabled={busy}
-                    aria-label="Afişteki NFC / QR alanını okut"
-                    className="block w-full rounded-sm overflow-hidden focus:outline-none focus-visible:ring-4 focus-visible:ring-primary-500"
-                  >
-                    <img src={posterUrl} alt={`${DEMO_STORE.name} kasa afişi — ${DEMO_STORE.code}`} className="w-full h-auto block" />
-                  </button>
-                </div>
+                {/* Tezgahtaki pleksi stand içinde Bi Kahve kasa afişi */}
+                <button
+                  type="button"
+                  onClick={startScan}
+                  disabled={busy}
+                  aria-label="Afişteki NFC / QR alanını okut"
+                  className="absolute block overflow-hidden rounded-[3px] shadow-[0_0_0_1px_rgba(255,255,255,0.55)] focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary-400"
+                  style={POSTER_FRAME}
+                >
+                  <img src={posterUrl} alt={`${DEMO_STORE.name} kasa afişi`} className="w-full h-auto block" draggable={false} />
+                  {/* Pleksi yansıması */}
+                  <span className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/25 via-transparent to-white/10" />
+                </button>
 
                 {/* Okuma dalgaları + DIT! */}
                 {state.stage === 'connecting' && (
@@ -209,7 +214,7 @@ export function DemoPage() {
                     ))}
                     <span
                       className="absolute px-3 py-1.5 rounded-full bg-secondary-500 text-primary-900 font-extrabold text-lg shadow-lg"
-                      style={{ left: NFC_TARGET.left, top: '15%', animation: 'demo-pop 0.5s ease-out forwards' }}
+                      style={{ left: NFC_TARGET.left, top: '38%', animation: 'demo-pop 0.5s ease-out forwards' }}
                     >
                       DIT!
                     </span>
@@ -246,10 +251,9 @@ export function DemoPage() {
                           <span className="text-[5.5px] font-bold text-gray-500 uppercase">Onkatı • şimdi</span>
                         </span>
                         <span className="block mt-0.5 text-[6.5px] font-extrabold text-gray-900 leading-tight">
-                          Onkatı — {DEMO_STORE.name} ({DEMO_STORE.code})
+                          Onkatı — {DEMO_STORE.name}
                         </span>
                         <span className="block text-[6px] text-gray-700 leading-tight">Puan kazanmak için dokunun</span>
-                        <span className="block text-[5px] text-primary-700 font-mono leading-tight">onkati.com/checkin/{DEMO_STORE.code}</span>
                       </span>
                     )}
                   </span>
