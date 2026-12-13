@@ -16,7 +16,7 @@ const QR_BOX = { x: 196, y: 371, size: 230 };
 const QR_SCALE = 0.72;
 
 /** Afiş şablonunun üzerine işletmeye özel /checkin QR kodunu basar ve PNG data URL döndürür. */
-async function renderPosterWithQr(checkinUrl: string): Promise<string> {
+export async function renderPosterWithQr(checkinUrl: string): Promise<string> {
   const img = new Image();
   img.src = POSTER_IMAGE_SRC;
   await img.decode();
