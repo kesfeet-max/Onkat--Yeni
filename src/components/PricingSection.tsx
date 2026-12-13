@@ -12,17 +12,18 @@ import {
 
 /**
  * Esnafa özel tekil kurumsal paket modeli.
- * Karmaşık kademeli tablo yerine iki net adım: ücretsiz ilk 14 gün + yıllık paket.
+ * Karmaşık kademeli tablo yerine iki net adım: 750 TL QR & NFC kasa afişi (ilk 100 müşteri ücretsiz) + yıllık paket.
  */
 const PLAN_STEPS = [
   {
     step: '1. Adım',
-    title: 'İlk 14 Gün Tamamen Ücretsiz',
-    price: '0 TL',
-    priceNote: 'ilk 14 gün',
-    tagline: 'Riski olmayan başlangıç',
-    description: 'Tüm özellikleri 14 gün boyunca hiçbir ödeme yapmadan, taahhüt almadan deneyin.',
-    perks: ['Kredi kartı gerekmez', 'Risk yok, taahhüt yok', 'Dilediğin zaman bırak'],
+    title: '750 TL İşletmeye Özel QR ve NFC Sistemli Kasa Afişi',
+    price: '750 TL',
+    priceNote: 'İlk 100 müşteriye kadar ücretsiz',
+    tagline: 'İlk 100 müşteri ücretsiz',
+    description:
+      'İşletmenize özel QR ve NFC kasa afişiyle hemen başlayın; ilk 100 müşteriye kadar sistemi hiçbir ek ücret ödemeden, taahhütsüz test edin.',
+    perks: ['İşletmeye özel QR & NFC kasa afişi', 'İlk 100 müşteriye kadar ek ücret yok', 'Taahhüt yok'],
     featured: false,
     icon: Gift,
   },
@@ -186,11 +187,11 @@ export function PricingSection() {
             to="/kayit?role=merchant"
             className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-primary-700 to-primary-800 px-4 py-3.5 text-center font-heading text-sm font-bold text-white shadow-xl ring-1 ring-secondary-500/30 transition-all hover:from-primary-800 hover:to-primary-900 hover:shadow-2xl hover:ring-secondary-500/60 active:scale-[0.99] sm:gap-3 sm:rounded-2xl sm:px-8 sm:py-5 sm:text-lg"
           >
-            İlk Ayını Ücretsiz Başlat
+            Hemen Başla
             <ArrowRight className="h-4 w-4 shrink-0 text-secondary-400 transition-transform duration-300 group-hover:translate-x-1 sm:h-5 sm:w-5" />
           </Link>
           <p className="mt-2 text-center text-[11px] leading-snug text-gray-500 sm:mt-3 sm:text-sm">
-            Kayıt 2 dakika sürer. İlk ay için ödeme bilgisi istenmez.
+            Kayıt 2 dakika sürer. 750 TL QR &amp; NFC kasa afişi ile ilk 100 müşteriye kadar ücretsiz.
           </p>
         </div>
 

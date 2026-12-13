@@ -33,10 +33,11 @@ import { supabase } from '../lib/supabase';
 import { playSound } from '../lib/soundService';
 import { enablePush } from '../lib/push-notifications';
 import { NotificationControls } from '../components/NotificationControls';
+import { StoreSocialLinks } from '../components/StoreSocialLinks';
 import { toast } from '../lib/toast';
 import { formatCurrency, formatDate } from '../lib/utils';
 import { QREngine, CameraFacing, getSavedCameraPreference } from '../lib/qr-engine';
-import { PHONE_LENGTH, normalizePhoneInput, validatePhone } from '../lib/validation';
+import { PHONE_LENGTH, normalizePhoneInput, validatePhone, validateFullName, normalizeFullName, sanitizeFullNameInput } from '../lib/validation';
 import QRCode from 'qrcode';
 
 type TabType = 'qr' | 'esnaflar' | 'gecmis' | 'duyurular' | 'profilim';
@@ -49,6 +50,9 @@ interface StoreBalance {
   total_spent: number;
   last_transaction_at: string | null;
   store_name?: string;
+  logo_url?: string | null;
+  instagram_url?: string | null;
+  google_review_url?: string | null;
 }
 
 interface TransactionRecord {
@@ -80,7 +84,7 @@ interface CashierAssignment {
 }
 
 export function CustomerPanel() {
-  const { user, profile, loading: authLoading, signOut } = useAuth();
+  const { user, profile, loading: authLoading, signOut, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<TabType>('qr');
   // Alt menüden sekme değiştirildiğinde içerik her zaman en üstten başlar
@@ -182,18 +186,25 @@ export function CustomerPanel() {
       toast.error(phoneResult.message || 'Geçersiz telefon numarası.');
       return;
     }
+    const nameResult = validateFullName(customerProfileForm.full_name);
+    if (!nameResult.valid) {
+      toast.error(nameResult.message || 'Lütfen geçerli bir ad ve soyad giriniz.');
+      return;
+    }
     const cleanedPhone = normalizePhoneInput(customerProfileForm.phone);
-    setCustomerProfileForm((prev) => ({ ...prev, phone: cleanedPhone }));
+    const cleanedName = normalizeFullName(customerProfileForm.full_name);
+    setCustomerProfileForm((prev) => ({ ...prev, phone: cleanedPhone, full_name: cleanedName }));
 
     setSavingCustomerProfile(true);
     try {
-      // Customers tablosunu güncelle (phone)
+      // Customers tablosunu güncelle (ad soyad + telefon)
       if (customer?.id) {
         const { error: customerError } = await supabase
           .from('customers')
-          .update({ phone: cleanedPhone })
+          .update({ phone: cleanedPhone, full_name: cleanedName })
           .eq('id', customer.id);
         if (customerError) throw customerError;
+        await refreshProfile();
       }
 
       toast.success('Bilgileriniz başarıyla güncellendi');
@@ -425,10 +436,14 @@ export function CustomerPanel() {
 
       if (balances && balances.length > 0) {
         const merchantIds = balances.map((b: any) => b.merchant_id);
-        const { data: merchants } = await supabase
+        // Logo / sosyal link alanları henüz kurulmadıysa yalnızca mağaza adıyla devam edilir
+        let { data: merchants, error: merchantError } = await supabase
           .from('merchants')
-          .select('id, store_name')
+          .select('id, store_name, logo_url, instagram_url, google_review_url')
           .in('id', merchantIds);
+        if (merchantError) {
+          ({ data: merchants } = await supabase.from('merchants').select('id, store_name').in('id', merchantIds));
+        }
 
         const enriched = balances.map((b: any) => ({
           ...b,
@@ -436,6 +451,9 @@ export function CustomerPanel() {
           total_earned: b.total_earned || 0,
           total_spent: b.total_spent || 0,
           store_name: merchants?.find((m: any) => m.id === b.merchant_id)?.store_name || 'Bilinmeyen',
+          logo_url: (merchants?.find((m: any) => m.id === b.merchant_id) as any)?.logo_url ?? null,
+          instagram_url: (merchants?.find((m: any) => m.id === b.merchant_id) as any)?.instagram_url ?? null,
+          google_review_url: (merchants?.find((m: any) => m.id === b.merchant_id) as any)?.google_review_url ?? null,
         }));
         setStoreBalances(enriched);
       } else {
@@ -1261,8 +1279,12 @@ export function CustomerPanel() {
                   <div key={balance.id} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 hover:shadow-md transition">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <div className="w-11 h-11 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-xl flex items-center justify-center">
-                          <Store className="w-5 h-5 text-emerald-600" />
+                        <div className="w-11 h-11 bg-gradient-to-br from-emerald-100 to-teal-100 rounded-xl flex items-center justify-center overflow-hidden flex-shrink-0">
+                          {balance.logo_url ? (
+                            <img src={balance.logo_url} alt={`${balance.store_name} logosu`} className="w-full h-full object-cover" loading="lazy" />
+                          ) : (
+                            <Store className="w-5 h-5 text-emerald-600" />
+                          )}
                         </div>
                         <div>
                           <p className="font-semibold text-gray-900">{balance.store_name}</p>
@@ -1299,6 +1321,7 @@ export function CustomerPanel() {
                         />
                       </div>
                     </div>
+                    <StoreSocialLinks instagramUrl={balance.instagram_url} googleReviewUrl={balance.google_review_url} />
                   </div>
                 ))}
               </div>
@@ -1540,16 +1563,19 @@ export function CustomerPanel() {
                 Bilgilerim
               </h3>
               <div className="space-y-4">
-                {/* Ad Soyad (Salt Okunur) */}
+                {/* Ad Soyad */}
                 <div>
-                  <label className="text-xs font-medium text-gray-500 mb-1.5 block">Ad Soyad</label>
+                  <label htmlFor="customer-profile-name" className="text-xs font-medium text-gray-500 mb-1.5 block">Ad Soyad</label>
                   <input
+                    id="customer-profile-name"
                     type="text"
+                    autoComplete="name"
                     value={customerProfileForm.full_name}
-                    disabled
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 bg-gray-50 text-gray-600 text-sm cursor-not-allowed"
+                    onChange={(e) => setCustomerProfileForm(prev => ({ ...prev, full_name: sanitizeFullNameInput(e.target.value) }))}
+                    placeholder="Örn: Ayşe Yılmaz"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-sm transition"
                   />
-                  <p className="text-xs text-gray-400 mt-1">Güvenlik gereği değiştirilemez</p>
+                  <p className="text-xs text-gray-400 mt-1">Adınızı ve soyadınızı dilediğiniz zaman değiştirebilirsiniz</p>
                 </div>
 
                 {/* Telefon Numarası */}

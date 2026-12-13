@@ -6,7 +6,7 @@ import {
   Banknote,
   Sparkles,
 } from 'lucide-react';
-import { TRIAL_DAYS, formatTrDate, type MerchantSubscriptionState } from '../lib/subscription';
+import { formatTrDate, type MerchantSubscriptionState } from '../lib/subscription';
 
 /** Ödeme onayı iletişim kanalı. */
 const WHATSAPP_NUMBER = '905073376385';
@@ -26,7 +26,6 @@ export function SubscriptionTab({ storeCode, storeName, fullName, subscription }
    */
   const isActive = subscription.warningLevel === 'none';
   const isCritical = subscription.warningLevel === 'critical';
-  const trialEndText = formatTrDate(subscription.trialEndDate);
   const paidUntilText = subscription.paidUntilDate ? formatTrDate(subscription.paidUntilDate) : null;
 
   const whatsappHref = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
@@ -67,25 +66,25 @@ export function SubscriptionTab({ storeCode, storeName, fullName, subscription }
         </div>
       </div>
 
-      {/* Deneme süresi bilgisi */}
+      {/* Başlangıç paketi bilgisi */}
       <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
         <div className="mb-3 flex items-center gap-2">
           <CalendarClock className="h-5 w-5 text-emerald-600" />
-          <h3 className="text-base font-bold text-gray-800">Ücretsiz Deneme Süresi</h3>
+          <h3 className="text-base font-bold text-gray-800">Başlangıç Paketi</h3>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl bg-gray-50 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Deneme Süresi</p>
-            <p className="text-sm font-bold text-gray-800">{TRIAL_DAYS} Gün</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">QR &amp; NFC Kasa Afişi</p>
+            <p className="text-sm font-bold text-gray-800">750 TL</p>
           </div>
           <div className="rounded-xl bg-gray-50 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Bitiş Tarihi</p>
-            <p className="text-sm font-bold text-gray-800">{trialEndText}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Ücretsiz Kullanım</p>
+            <p className="text-sm font-bold text-gray-800">İlk 100 müşteri</p>
           </div>
         </div>
         <p className="mt-3 text-xs leading-relaxed text-gray-500">
-          Sisteme kayıt olduğunuz günden itibaren {TRIAL_DAYS} gün boyunca tam yetkili ve aktif olarak kullanırsınız.
-          Deneme süreniz bittiğinde paneliniz otomatik olarak kapanmaz, işlemlerinize devam edebilirsiniz. Ancak
+          İşletmenize özel QR ve NFC kasa afişiyle hemen başlayın; ilk 100 müşteriye kadar sistemi hiçbir ek ücret
+          ödemeden, taahhütsüz test edin. Ücretsiz kullanım bittiğinde paneliniz otomatik olarak kapanmaz, ancak
           abonelik ödemenizi yapmadığınız takdirde hesabınız kontrol sonrası yetkilimiz tarafından kapatılabilir.
         </p>
       </div>
@@ -97,7 +96,7 @@ export function SubscriptionTab({ storeCode, storeName, fullName, subscription }
           <h3 className="text-base font-bold text-gray-800">Esnaf Yıllık Kurumsal Paket</h3>
         </div>
         <p className="mb-3 text-sm font-medium text-gray-700">
-          {TRIAL_DAYS} günlük ücretsiz deneme süreniz sona erdiğinde, yıl boyunca geçerli tek ve sabit fiyat:
+          İlk 100 müşterilik ücretsiz kullanımınız tamamlandığında, yıl boyunca geçerli tek ve sabit fiyat:
         </p>
         <div className="space-y-2">
           <div className="flex items-center justify-between rounded-xl border-2 border-amber-300 bg-white px-3 py-3">

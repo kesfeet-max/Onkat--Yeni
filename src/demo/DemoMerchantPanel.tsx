@@ -427,8 +427,8 @@ export function DemoMerchantPanel({ state, dispatch }: Props) {
           <div className="space-y-3">
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
               <p className="text-xs text-gray-500">Durum</p>
-              <p className="font-bold text-emerald-700">Ücretsiz Deneme Sürenizde</p>
-              <p className="text-sm text-gray-600 mt-1">İlk 14 gün tüm özellikler açık.</p>
+              <p className="font-bold text-emerald-700">Başlangıç Paketi Aktif</p>
+              <p className="text-sm text-gray-600 mt-1">750 TL QR &amp; NFC kasa afişi ile ilk 100 müşteriye kadar ücretsiz.</p>
             </div>
             <div className="bg-white rounded-2xl shadow-sm border border-amber-200 p-4">
               <p className="text-xs text-gray-500">Esnaf Yıllık Kurumsal Paket</p>

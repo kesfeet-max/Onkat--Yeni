@@ -55,6 +55,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { scrollWindowToTop } from '../components/ScrollToTop';
 import { resolveMerchantSubscription, buildStoreCode } from '../lib/subscription';
 import { PendingPointRequests } from '../components/PendingPointRequests';
+import { MerchantBrandingSection } from '../components/MerchantBrandingSection';
 import { RecentEarnTransactions } from '../components/RecentEarnTransactions';
 import { completePointRequest, listPendingPointRequests, notifyPointRequestPush, POINT_REQUEST_POLL_MS, type PointRequest } from '../lib/pointRequests';
 import { playSound } from '../lib/soundService';
@@ -2020,6 +2021,7 @@ export function MerchantPanel() {
             {profileSubTab === 'bilgilerim' && (
               <div className="space-y-4">
                 <h2 className="text-lg font-bold text-gray-800">Bilgilerim</h2>
+                <MerchantBrandingSection merchantId={merchant?.id} userId={user?.id} />
                 <div className="bg-white rounded-2xl shadow-lg p-5 border border-gray-100 space-y-4">
                   {/* Dükkan / İşletme Adı */}
                   <div>
