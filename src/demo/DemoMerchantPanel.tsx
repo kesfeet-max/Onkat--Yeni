@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { disableSound, enableSound, playSound, useSoundEnabled } from '../lib/soundService';
 import {
-  CANCEL_WINDOW_MS, DEMO_PHONE, DEMO_STORE, demoId, formatPhone, formatPoints, formatTime, round2,
+  CANCEL_WINDOW_MS, DEMO_STORE, demoId, formatPhone, formatPoints, formatTime, round2,
   type DemoAction, type DemoState, type PaymentType,
 } from './demoState';
 
@@ -83,7 +83,7 @@ export function DemoMerchantPanel({ state, dispatch }: Props) {
   const handleLookup = (e: React.FormEvent) => {
     e.preventDefault();
     const phone = lookup.replace(/\D/g, '');
-    if (phone !== DEMO_PHONE || !state.loggedIn) {
+    if (phone !== state.customerPhone || !state.loggedIn) {
       setMessage({ type: 'error', text: 'Bu numarayla kayıtlı müşteri bulunamadı.' });
       return;
     }
@@ -163,7 +163,7 @@ export function DemoMerchantPanel({ state, dispatch }: Props) {
   };
 
   return (
-    <div className="rounded-3xl overflow-hidden border border-gray-200 shadow-xl bg-gradient-to-b from-emerald-50 to-white flex flex-col h-[680px] lg:h-[1180px]">
+    <div className="rounded-3xl overflow-hidden border border-gray-200 shadow-xl bg-gradient-to-b from-emerald-50 to-white flex flex-col h-[680px] lg:h-[760px]">
       <header className="bg-gradient-to-r from-primary-700 to-primary-600 px-4 pt-4 pb-10 text-white">
         <p className="text-[11px] uppercase tracking-wider text-primary-100/80 font-semibold">Esnaf Paneli</p>
         <p className="font-bold">
@@ -254,7 +254,7 @@ export function DemoMerchantPanel({ state, dispatch }: Props) {
                   <Phone className="w-4 h-4 text-secondary-700" />
                   Müşteri Numarası ile Puan Yükle / Harca
                 </p>
-                <p className="text-xs text-gray-500 mb-3">Demo müşterisi: {formatPhone(DEMO_PHONE)}</p>
+                <p className="text-xs text-gray-500 mb-3">Demo müşterisi: {formatPhone(state.customerPhone)}</p>
                 <div className="flex gap-2">
                   <input
                     type="tel"
@@ -275,7 +275,7 @@ export function DemoMerchantPanel({ state, dispatch }: Props) {
               <div className="bg-white rounded-2xl shadow-lg p-4 border border-gray-100 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-bold text-gray-900">{formatPhone(DEMO_PHONE)}</p>
+                    <p className="font-bold text-gray-900">{formatPhone(state.customerPhone)}</p>
                     <p className="text-xs text-gray-500">
                       {DEMO_STORE.name} bakiyesi: <strong className="text-primary-700">{formatPoints(state.balance)} puan</strong>
                     </p>
@@ -296,6 +296,11 @@ export function DemoMerchantPanel({ state, dispatch }: Props) {
                   </div>
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-3">
+                    {mode === 'earn' && (
+                      <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                        💡 Müşterinizin ödeme tipine göre puan verin, nakit akışını koruyun!
+                      </p>
+                    )}
                     {mode === 'earn' && (
                       <div className="grid grid-cols-2 gap-2">
                         {(['cash', 'card'] as const).map((p) => (
@@ -383,7 +388,7 @@ export function DemoMerchantPanel({ state, dispatch }: Props) {
           (state.loggedIn ? (
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex items-center justify-between">
               <div>
-                <p className="font-bold text-gray-900">{formatPhone(DEMO_PHONE)}</p>
+                <p className="font-bold text-gray-900">{formatPhone(state.customerPhone)}</p>
                 <p className="text-xs text-gray-500">Toplam kazanılan: {formatPoints(earned)} puan</p>
               </div>
               <div className="text-right">
@@ -405,7 +410,7 @@ export function DemoMerchantPanel({ state, dispatch }: Props) {
               {state.transactions.map((tx) => (
                 <li key={tx.id} className="bg-white rounded-xl p-3 border border-gray-100 flex items-center justify-between text-sm">
                   <div>
-                    <p className="font-semibold text-gray-900">{formatPhone(DEMO_PHONE)}</p>
+                    <p className="font-semibold text-gray-900">{formatPhone(state.customerPhone)}</p>
                     <p className="text-xs text-gray-400">
                       {formatTime(tx.createdAt)}
                       {tx.paymentType && ` • ${tx.paymentType === 'cash' ? 'Nakit' : 'Kart'}`}

@@ -23,25 +23,28 @@ interface Props {
   state: DemoState;
   dispatch: Dispatch<DemoAction>;
   onScan: () => void;
+  onSubmitRequest: (phone: string) => void;
+  /** Telefon çerçevesi içinde gösterilirken dış kenarlık/gölge kaldırılır. */
+  framed?: boolean;
 }
 
 /** Demo müşteri paneli: check-in girişi, puan talebi durumu ve serbest gezinilebilen sekmeler. */
-export function DemoCustomerPanel({ state, dispatch, onScan }: Props) {
+export function DemoCustomerPanel({ state, dispatch, onScan, onSubmitRequest, framed = false }: Props) {
   const [tab, setTab] = useState<CustomerTab>('qr');
   const [dismissedId, setDismissedId] = useState<string | null>(null);
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const unread = state.announcements.filter((a) => !a.read).length;
-  const busy = state.stage === 'scanning' || state.stage === 'connecting';
+  const busy = state.stage === 'scanning' || state.stage === 'connecting' || state.stage === 'notified';
 
   useEffect(() => {
-    QRCode.toDataURL(JSON.stringify({ type: 'customer_qr', phone: DEMO_PHONE, demo: true }), {
+    QRCode.toDataURL(JSON.stringify({ type: 'customer_qr', phone: state.customerPhone, demo: true }), {
       width: 220,
       margin: 1,
       color: { dark: '#1a5f4a', light: '#ffffff' },
     })
       .then(setQrUrl)
       .catch(() => setQrUrl(null));
-  }, []);
+  }, [state.customerPhone]);
 
   useEffect(() => {
     if (tab === 'duyurular' && unread > 0) dispatch({ type: 'READ_ANNOUNCEMENTS' });
@@ -50,10 +53,10 @@ export function DemoCustomerPanel({ state, dispatch, onScan }: Props) {
   const result = state.lastResult && state.lastResult.id !== dismissedId ? state.lastResult : null;
 
   return (
-    <div className="rounded-3xl overflow-hidden border border-gray-200 shadow-xl bg-gradient-to-b from-emerald-50 via-white to-gray-50 flex flex-col h-[680px]">
+    <div className={`${framed ? 'rounded-[2rem]' : 'rounded-3xl border border-gray-200 shadow-xl'} overflow-hidden bg-gradient-to-b from-emerald-50 via-white to-gray-50 flex flex-col h-[640px]`}>
       <header className="bg-gradient-to-r from-primary-700 to-primary-600 px-4 pt-4 pb-10 text-white">
         <p className="text-[11px] uppercase tracking-wider text-primary-100/80 font-semibold">Müşteri Paneli</p>
-        <p className="font-bold">{state.loggedIn ? formatPhone(DEMO_PHONE) : 'Onkatı Check-in'}</p>
+        <p className="font-bold">{state.loggedIn ? formatPhone(state.customerPhone) : `${DEMO_STORE.name} — Check-in`}</p>
       </header>
 
       {state.loggedIn && (
@@ -70,59 +73,11 @@ export function DemoCustomerPanel({ state, dispatch, onScan }: Props) {
 
       <main className={`flex-1 overflow-y-auto px-4 pb-4 space-y-3 ${state.loggedIn ? 'pt-3' : '-mt-6 relative z-10'}`}>
         {!state.loggedIn ? (
-          state.stage === 'sending' ? (
-            <div className="bg-white rounded-2xl shadow-lg p-5 space-y-4">
-              <p className="text-sm font-semibold text-gray-800">Telefon Numarası</p>
-              <div className="relative">
-                <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  readOnly
-                  value={DEMO_PHONE}
-                  aria-label="Telefon numarası"
-                  className="w-full pl-12 pr-4 py-3.5 rounded-xl border-2 border-primary-500 bg-white text-gray-900 tracking-wide"
-                />
-              </div>
-              <label className="flex items-start gap-3 p-4 rounded-xl border-2 border-primary-500 bg-gray-50">
-                <input type="checkbox" checked readOnly className="mt-0.5 w-6 h-6 accent-primary-600" />
-                <span className="text-sm text-gray-700 leading-relaxed">
-                  Kayıt olarak <u className="font-semibold text-primary-700">Kullanım Koşulları</u>'nı ve{' '}
-                  <u className="font-semibold text-primary-700">KVKK Aydınlatma Metni</u>'ni okudum ve onaylıyorum.
-                </span>
-              </label>
-              <button
-                type="button"
-                disabled
-                className="w-full bg-primary-600 text-white py-4 rounded-xl font-bold flex items-center justify-center gap-2 opacity-90"
-              >
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Puan Talebi Gönderiliyor...
-              </button>
-            </div>
-          ) : (
-            <div className="bg-white rounded-2xl shadow-lg p-6 text-center">
-              <div className="w-16 h-16 rounded-2xl bg-primary-50 flex items-center justify-center mx-auto mb-3">
-                <Nfc className="w-8 h-8 text-primary-700" />
-              </div>
-              <p className="font-bold text-gray-900">Kasadaki afişe telefonunu yaklaştır</p>
-              <p className="text-sm text-gray-500 mt-1">NFC alanına dokundur veya QR kodu okut.</p>
-              <button
-                type="button"
-                onClick={onScan}
-                disabled={busy}
-                className="mt-4 w-full bg-primary-600 text-white py-3.5 rounded-xl font-bold hover:bg-primary-700 disabled:opacity-70 flex items-center justify-center gap-2"
-              >
-                {busy && <Loader2 className="w-5 h-5 animate-spin" />}
-                {busy ? 'Okutuluyor...' : 'Okutmayı Başlat'}
-              </button>
-              <button
-                type="button"
-                onClick={() => dispatch({ type: 'SKIP_INTRO' })}
-                className="mt-3 text-xs font-semibold text-primary-700 underline underline-offset-4"
-              >
-                Akışı atla, panelleri serbestçe gez
-              </button>
-            </div>
-          )
+          <DemoCheckinForm
+            sending={state.stage === 'sending'}
+            onSubmit={onSubmitRequest}
+            onSkip={() => dispatch({ type: 'SKIP_INTRO' })}
+          />
         ) : (
           <>
             {state.stage === 'sending' && (
@@ -275,7 +230,7 @@ export function DemoCustomerPanel({ state, dispatch, onScan }: Props) {
 
             {tab === 'profilim' && (
               <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3 text-sm">
-                <Row label="Telefon" value={formatPhone(DEMO_PHONE)} />
+                <Row label="Telefon" value={formatPhone(state.customerPhone)} />
                 <Row label="Hesap türü" value="Müşteri (demo)" />
                 <Row label="KVKK / Koşullar onayı" value={state.consentAt ? formatTime(state.consentAt) : '-'} />
                 <p className="flex items-start gap-2 text-xs text-gray-500">
@@ -310,6 +265,98 @@ export function DemoCustomerPanel({ state, dispatch, onScan }: Props) {
         ))}
       </nav>
     </div>
+  );
+}
+
+interface CheckinFormProps {
+  sending: boolean;
+  onSubmit: (phone: string) => void;
+  onSkip: () => void;
+}
+
+/** NFC bildirimiyle açılan check-in formu: telefon numarası + zorunlu KVKK onayı. */
+function DemoCheckinForm({ sending, onSubmit, onSkip }: CheckinFormProps) {
+  const [phone, setPhone] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^05\d{9}$/.test(phone)) {
+      setError('Telefon numarası başında 0 olacak şekilde 11 haneli olmalıdır. Örn: 05111111111');
+      return;
+    }
+    if (!consent) {
+      setError('Devam etmek için sözleşme ve KVKK onay kutucuğunu işaretlemelisiniz.');
+      return;
+    }
+    setError(null);
+    onSubmit(phone);
+  };
+
+  return (
+    <form onSubmit={submit} className="bg-white rounded-2xl shadow-lg p-5 space-y-4" noValidate>
+      <div className="flex items-center gap-3">
+        <div className="w-11 h-11 rounded-xl bg-primary-50 flex items-center justify-center">
+          <Nfc className="w-5 h-5 text-primary-700" />
+        </div>
+        <div>
+          <p className="font-bold text-gray-900">{DEMO_STORE.name} kasasına bağlandınız</p>
+          <p className="text-xs text-gray-500 font-mono">{DEMO_STORE.code}</p>
+        </div>
+      </div>
+      {error && <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-lg p-2.5">{error}</p>}
+      <div>
+        <label htmlFor="demo-phone" className="block text-sm font-semibold text-gray-800 mb-2">Telefon Numarası</label>
+        <div className="relative">
+          <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+          <input
+            id="demo-phone"
+            type="tel"
+            inputMode="numeric"
+            maxLength={11}
+            value={phone}
+            disabled={sending}
+            onChange={(e) => {
+              setPhone(e.target.value.replace(/\D/g, ''));
+              setError(null);
+            }}
+            placeholder={DEMO_PHONE}
+            className="w-full pl-12 pr-4 py-3.5 rounded-xl border-2 border-gray-200 focus:border-primary-500 bg-white text-gray-900 tracking-wide"
+          />
+        </div>
+        <button type="button" onClick={() => setPhone(DEMO_PHONE)} className="mt-1.5 text-xs font-semibold text-primary-700 underline underline-offset-2">
+          Demo numarasını kullan ({DEMO_PHONE})
+        </button>
+      </div>
+      <label className={`flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer bg-gray-50 ${consent ? 'border-primary-500' : 'border-gray-200'}`}>
+        <input
+          type="checkbox"
+          checked={consent}
+          disabled={sending}
+          onChange={(e) => {
+            setConsent(e.target.checked);
+            setError(null);
+          }}
+          className="mt-0.5 w-6 h-6 flex-shrink-0 accent-primary-600"
+        />
+        <span className="text-sm text-gray-700 leading-relaxed">
+          Kayıt olarak <u className="font-semibold text-primary-700">Kullanım Koşulları</u>'nı ve{' '}
+          <u className="font-semibold text-primary-700">KVKK Aydınlatma Metni</u>'ni okudum ve onaylıyorum.
+        </span>
+      </label>
+      <button
+        type="submit"
+        disabled={sending}
+        className="w-full bg-primary-600 text-white py-4 rounded-xl font-bold hover:bg-primary-700 disabled:opacity-80 flex items-center justify-center gap-2"
+      >
+        {sending && <Loader2 className="w-5 h-5 animate-spin" />}
+        {sending ? 'Puan Talebi Gönderiliyor...' : 'Puan Talebi Gönder'}
+      </button>
+      <button type="button" onClick={onSkip} disabled={sending} className="w-full text-xs font-semibold text-gray-500 underline underline-offset-4">
+        Akışı atla, panelleri serbestçe gez
+      </button>
+    </form>
   );
 }
 

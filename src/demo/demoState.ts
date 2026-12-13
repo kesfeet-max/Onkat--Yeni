@@ -11,7 +11,7 @@ export const DEMO_STORE = {
 export const DEMO_PHONE = '05111111111';
 export const CANCEL_WINDOW_MS = 5 * 60 * 1000;
 
-export type DemoStage = 'idle' | 'scanning' | 'connecting' | 'sending' | 'waiting' | 'done';
+export type DemoStage = 'idle' | 'scanning' | 'connecting' | 'notified' | 'sending' | 'waiting' | 'done';
 export type PaymentType = 'cash' | 'card';
 
 export interface DemoTransaction {
@@ -42,6 +42,7 @@ export interface DemoAnnouncement {
 export interface DemoState {
   stage: DemoStage;
   loggedIn: boolean;
+  customerPhone: string;
   consentAt: number | null;
   balance: number;
   transactions: DemoTransaction[];
@@ -54,6 +55,7 @@ export interface DemoState {
 export type DemoAction =
   | { type: 'START_SCAN' }
   | { type: 'SET_STAGE'; stage: DemoStage }
+  | { type: 'SUBMIT_REQUEST'; phone: string }
   | { type: 'REQUEST_SENT' }
   | { type: 'SKIP_INTRO' }
   | { type: 'APPLY_TRANSACTION'; tx: DemoTransaction; requestId: string | null }
@@ -72,6 +74,7 @@ export function createInitialState(): DemoState {
   return {
     stage: 'idle',
     loggedIn: false,
+    customerPhone: DEMO_PHONE,
     consentAt: null,
     balance: 0,
     transactions: [],
@@ -99,6 +102,9 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
     case 'SET_STAGE':
       return { ...state, stage: action.stage };
 
+    case 'SUBMIT_REQUEST':
+      return { ...state, stage: 'sending', customerPhone: action.phone, consentAt: state.consentAt ?? Date.now() };
+
     case 'REQUEST_SENT':
       return {
         ...state,
@@ -109,7 +115,7 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
         requests:
           state.requests.length > 0
             ? state.requests
-            : [{ id: demoId('req'), phone: DEMO_PHONE, createdAt: Date.now() }],
+            : [{ id: demoId('req'), phone: state.customerPhone, createdAt: Date.now() }],
       };
 
     case 'SKIP_INTRO':
