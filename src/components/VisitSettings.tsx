@@ -29,13 +29,28 @@ export function VisitSettings({model,code,children}:{model:ReturnType<typeof use
  const visit=form.loyalty_mode==='ziyaret';
  const input='block w-full mt-1 bg-white border border-gray-200 p-3 rounded-xl font-normal';
  async function save(){
-  if(!ready||!id)return;
-  if(!form.visit_reward.trim()||[form.visit_increment,form.visit_target].some(n=>!Number.isSafeInteger(n)||n<1))return toast.error('Pozitif tam sayı ve ödül açıklaması girin.');
+  if(!ready || !id || busy) return;
+  if(visit && (!form.visit_reward.trim() || [form.visit_increment,form.visit_target].some(n=>!Number.isSafeInteger(n)||n<1))) {
+   toast.error('Pozitif tam sayı ve ödül açıklaması girin.');
+   return;
+  }
+  const settings = visit
+   ? {...form, visit_reward:form.visit_reward.trim()}
+   : {loyalty_mode:form.loyalty_mode};
   setBusy(true);
-  const {data,error}=await supabase.from('merchants').update({...form,loyalty_mode:visit?'tutar_bazli':form.loyalty_mode,visit_reward:form.visit_reward.trim()}).eq('id',id).select(columns).single();
-  setBusy(false);
-  if(error||!data)return toast.error('Ayarlar kaydedilemedi.');
-  setSaved(data);toast.success(visit?'Ziyaret ayarları kaydedildi. Tutar modu değişmedi.':'Ayarlar kaydedildi.');
+  try {
+   const {data,error}=await supabase.from('merchants').update(settings).eq('id',id).select(columns).single();
+   if(error || !data || data.loyalty_mode!==settings.loyalty_mode){
+    toast.error('Seçilen çalışma modu kaydedilemedi. Lütfen tekrar deneyin.');
+    return;
+   }
+   setSaved(data);
+   toast.success(visit?'Ziyaret Modu ayarları kaydedildi.':'Tutar bazlı mod kaydedildi.');
+  } catch {
+   toast.error('Kayıt doğrulanamadı. Bağlantınızı kontrol edin.');
+  } finally {
+   setBusy(false);
+  }
  }
  return <><section className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 space-y-4 text-sm text-gray-800">
  <h2 className="font-bold text-lg">Sistem Çalışma Modu</h2>
@@ -43,7 +58,7 @@ export function VisitSettings({model,code,children}:{model:ReturnType<typeof use
  {visit&&<>{(['visit_increment','visit_target'] as const).map((key,i)=><label className="block font-semibold" key={key}>{i?'Ödül Hedef Ziyaret Sayısı':'Geliş Başına Eklenecek Ziyaret Sayısı'}<input className={input} type="number" min="1" step="1" value={form[key]||''} onChange={e=>setForm({...form,[key]:Number(e.target.value)})}/></label>)}
  <label className="block font-semibold">Ödül Açıklaması<input className={input} maxLength={200} value={form.visit_reward} onChange={e=>setForm({...form,visit_reward:e.target.value})}/></label>
  <label className="block font-semibold">Tekrar Ziyaret Kaydetme Süre Kilidi<select className={input} value={form.visit_lock} onChange={e=>setForm({...form,visit_lock:Number(e.target.value)})}>{[0,15,60,120,720,1440].map((v,i)=><option key={v} value={v}>{locks[i]}</option>)}</select></label>
- <p className="text-amber-900">Otomatik işlem yetkisi kurulana kadar yalnızca ayarlar kaydedilebilir. Bağlantıları henüz kullanmayın.</p><VisitLinks code={code}/></>}
+ <VisitLinks code={code}/></>}
  {!ready&&<p className="text-amber-900">Ziyaret ayarları sunucudan alınamadı.</p>}
  <button type="button" disabled={busy||!ready} onClick={save} className="w-full bg-emerald-700 text-white font-semibold p-3 rounded-xl disabled:opacity-60">{busy?'Kaydediliyor…':'Ayarları Kaydet'}</button>
  </section>{!visit&&children}</>
