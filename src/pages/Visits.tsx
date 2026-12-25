@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { BrandLogo } from '../components/BrandLogo';
 import { Gift, Loader2 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { CustomerPhoneAuthForm } from '../components/CustomerPhoneAuthForm';
@@ -15,7 +16,21 @@ function deviceId(){
  document.cookie=`device_id=${id}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
  return id;
 }
-const busy=<div className="min-h-[60vh] grid place-items-center text-emerald-700"><Loader2 className="animate-spin" aria-label="İşlem kontrol ediliyor"/></div>;
+function ScanScreen({children, login=false, success=false, pending=false}: {
+ children: React.ReactNode; login?: boolean; success?: boolean; pending?: boolean;
+}) {
+ const {user,loading}=useAuth();
+ return <div className="min-h-screen min-h-[100dvh] bg-gradient-to-br from-primary-600 via-primary-700 to-primary-800 flex items-center justify-center p-4">
+  <div className={`w-full max-w-md rounded-3xl p-6 sm:p-8 text-center ${success?'text-white':'bg-white shadow-2xl'}`}>
+   <div className="flex justify-center mb-6"><BrandLogo to="/" size={login?'lg':'md'} framed={success}/></div>
+   {children}
+   {!pending && !loading && !login && <Link to={user?'/panel':'/giris?role=customer'} className={`mt-6 block w-full py-3.5 rounded-xl font-bold transition-colors ${success?'bg-white text-primary-800 hover:bg-emerald-50':'bg-primary-600 text-white hover:bg-primary-700'}`}>
+    {user?'Panelime Git':'Giriş Yap / Üye Ol'}
+   </Link>}
+  </div>
+ </div>;
+}
+const busy=<ScanScreen pending><Loader2 className="animate-spin mx-auto text-emerald-700" aria-label="İşlem kontrol ediliyor"/></ScanScreen>;
 export function ScanEntry({reward=false}:{reward?:boolean}){
  const {code:slug}=useParams(); const location=useLocation(); const navigate=useNavigate();
  const code=reward?new URLSearchParams(location.search).get('isletme'):slug;
@@ -62,7 +77,7 @@ export function ScanEntry({reward=false}:{reward?:boolean}){
   return ()=>{active=false;document.removeEventListener('prerenderingchange',run)};
  },[code,reward,navigate]);
  if(!reward && legacy && legacy===code)return <CheckinPage/>;
- return error?<p role="alert" className="p-10 text-center">{error}</p>:busy;
+ return error?<ScanScreen><p role="alert" className="text-gray-700">{error}</p></ScanScreen>:busy;
 }
 interface Card {name:string;balance:number;reward:string;target:number;wait?:number;notice?:string;short?:boolean;delta?:number;login?:boolean;error?:string}
 export function VisitProgress({balance,target,reward}:Pick<Card,'balance'|'target'|'reward'>){
@@ -98,15 +113,15 @@ export function VisitResult({reward=false}:{reward?:boolean}){
   return ()=>{active=false;window.removeEventListener('pageshow',restore);document.removeEventListener('visibilitychange',resume)};
  },[user?.id,loading,reward,pathname,state,refresh]);
  if(!card||loading)return busy;
- if(card.delta && card.delta<0)return <main className="min-h-screen bg-emerald-700 text-white flex flex-col items-center justify-center text-center p-8 gap-6"><Gift size={86}/><h1 className="text-3xl font-bold">Tebrikler! Ziyaret Ödülünüz ({card.reward}) Kullanıldı!</h1><p>{card.name} · Kalan: {card.balance} Ziyaret</p></main>;
- return <main className="min-h-screen bg-emerald-50 px-4 py-12"><div className="max-w-md mx-auto bg-white rounded-3xl shadow-sm p-6 text-center">
- {card.login?<><h1 className="font-bold text-2xl mb-5">Telefonla giriş veya kayıt</h1><CustomerPhoneAuthForm onScanLogin={()=>setRefresh(v=>v+1)}/></>:<>
- <h1 className="font-black text-xl text-emerald-950">{card.name}</h1>
+ if(card.delta && card.delta<0)return <ScanScreen success><div className="flex flex-col items-center gap-6"><Gift size={86}/><h1 className="text-3xl font-bold break-words max-w-full">Tebrikler! Ziyaret Ödülünüz ({card.reward}) Kullanıldı!</h1><p>{card.name} · Kalan: {card.balance} Ziyaret</p></div></ScanScreen>;
+ return <ScanScreen login={card.login}>
+ {card.login?<><h1 className="font-heading font-bold text-2xl text-gray-900">Giriş Yap / Üye Ol</h1><p className="text-gray-500 mt-1.5 text-sm mb-6">{reward?'Ödülünüzü kullanmak':'Ziyaretinizi kaydetmek'} için telefon numaranızla devam edin.</p><div className="text-left"><CustomerPhoneAuthForm onScanLogin={()=>setRefresh(v=>v+1)}/></div></>:<>
+ <h1 className="font-black text-xl text-emerald-950">{card.name || (reward?'Ziyaret Ödülü':'Ziyaret Kartı')}</h1>
  {card.error&&<p role="alert" className="text-red-700 mt-3">{card.error}</p>}
  {card.notice&&<p className="mt-3">{card.notice}</p>}
  {card.wait&&<p className="text-amber-800 mt-3">Bu cihazdan veya hesaptan yakın zamanda ziyaret kaydedildi. Tekrar kazanmak için {Math.floor(card.wait/60)} saat {card.wait%60} dakika beklemelisiniz.</p>}
  {card.short&&<p className="text-red-700 mt-3">Henüz Hedefe Ulaşmadınız! {card.reward} için {Math.ceil(card.target-card.balance)} ziyaret daha yapmalısınız.</p>}
  {card.delta && card.delta>0&&<p className="text-emerald-700 font-bold mt-3">+{card.delta} Ziyaret kazandınız!</p>}
  {card.target&&<VisitProgress {...card}/>}</>}
- </div></main>
+ </ScanScreen>
 }
