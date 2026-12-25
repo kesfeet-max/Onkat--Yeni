@@ -30,13 +30,32 @@ export function ScanEntry({reward=false}:{reward?:boolean}){
     if(error && !['PGRST202','42883'].includes(error.code))throw Error('İşletme bilgisi alınamadı.');
     if(data!=='ziyaret'){setLegacy(code);return}
    }
+   const device=deviceId();
+   const {data:ready,error:versionError}=await supabase.rpc('visit_counter_ready');
+   if(!active)return;
+   if(versionError || !ready)throw Error(versionError?.code==='PGRST202'?'İşletmenin ziyaret güncellemesi henüz kurulmadı.':'Ziyaret servisine ulaşılamadı. Lütfen tekrar deneyin.');
    const key=import.meta.env.VITE_SUPABASE_ANON_KEY;
    const query=new URLSearchParams({code,action:reward?'reward':'visit'});
-   const response=await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/visit-scan?${query}`,{cache:'no-store',referrerPolicy:'no-referrer',headers:{apikey:key,Authorization:`Bearer ${key}`,'x-device-id':deviceId()}});
-   if(response.status!==200)throw Error('Tarama başlatılamadı. Lütfen yeniden okutun.');
-   const {scan_token}=await response.json(); if(!active || !scan_token)return;
+   let scan_token:string|null=null;
+   const controller=new AbortController();
+   const timeout=window.setTimeout(()=>controller.abort(),5000);
+   try {
+    const response=await fetch(`${import.meta.env.VITE_SUPABASE_URL.replace(/\/$/,'')}/functions/v1/visit-scan?${query}`,{signal:controller.signal,cache:'no-store',referrerPolicy:'no-referrer',headers:{apikey:key,Authorization:`Bearer ${key}`,'x-device-id':device}});
+    if(response.status===204 || response.status===403 || response.status===429){setError('Tarama şu anda kullanılamıyor. Lütfen daha sonra yeniden okutun.');return}
+    if(response.status===200)scan_token=(await response.json()).scan_token;
+   }catch { /* Ağ geçidine erişilemezse sunucu biletini REST üzerinden iste. */ }
+   finally {window.clearTimeout(timeout)}
+   if(!active)return;
+   if(!scan_token){
+    const {data,error}=await supabase.rpc('visit_browser_ticket',{p_code:code,p_device:device,p_reward:reward});
+    if(error)throw Error('Ziyaret servisine ulaşılamadı. Lütfen tekrar deneyin.');
+    if(!data)throw Error('Bu işletmenin ziyaret bağlantısı geçerli değil veya Ziyaret Modu kapalı.');
+    scan_token=data;
+   }
+   if(!active)return;
    const path=reward?'/odul-sonuc':'/ziyaret-sonuc';
-   sessionStorage.setItem(path,scan_token); navigate(path,{replace:true,state:{scan_token}});
+   try {sessionStorage.setItem(path,scan_token!)} catch { /* Geçerli sekmede yönlendirme durumu yeterli. */ }
+   navigate(path,{replace:true,state:{scan_token}});
   }
   const run=()=>void start().catch(e=>{if(active)setError(e.message||'Tarama yapılamadı.')});
   if('prerendering' in document && document.prerendering)document.addEventListener('prerenderingchange',run,{once:true});else run();

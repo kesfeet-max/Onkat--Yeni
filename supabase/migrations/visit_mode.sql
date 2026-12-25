@@ -1,3 +1,15 @@
+-- Onkatı | SQL Editor için ziyaret RPC alternatifi
+-- Önkoşul: mevcut Onkatı şeması, kasa ayarları, kasiyer, telefon normalizasyonu ve point_requests kurulu olmalı.
+-- Bu dosya ziyaret altyapısını da içerir. Eski visit_mode.sql dosyasını bunun ardından çalıştırmayın.
+-- Önce okuyun: Mevcut islem_puan_yukle ve islem_puan_harca işletme oturumu gerektirir.
+-- Bu alternatif onları değiştirmez veya çağırmaz. Sadece ziyaret modunda aynı bakiye ve işlem tablolarına yazar.
+-- Doğrudan eski RPC'leri çağırmak zorunluysa bu alternatifi uygulamayın.
+-- amount > 0 kısıtı nedeniyle amount ziyaret adedidir, TL değildir. Tüm ciro sorguları visit_scan IS NULL kullanmalıdır.
+-- visit-scan servisini ayrıca dağıtın. Sabit ONK bağlantısı fiziksel mevcudiyet veya kasiyer onayı kanıtı değildir.
+-- Hiçbir işletmeyi otomatik olarak ziyaret moduna geçirmez. Örnek etkinleştirme en altta yorumdadır.
+-- Ziyaretler ayrı sayaçta tutulur. Önceki sürümden yalnızca biletle eşleşen hareketler ayrılır.
+-- SQL Editor'de bir kez tamamını çalıştırın. Eski sürümü üzerine çalıştırmayın.
+
 BEGIN;
 ALTER TABLE public.merchants
  ADD COLUMN IF NOT EXISTS loyalty_mode text NOT NULL DEFAULT 'tutar_bazli' CHECK (loyalty_mode IN ('tutar_bazli','ziyaret')),
@@ -38,49 +50,205 @@ END $$;
 DROP TRIGGER IF EXISTS visit_request_guard ON public.point_requests;
 CREATE TRIGGER visit_request_guard BEFORE INSERT ON public.point_requests FOR EACH ROW EXECUTE FUNCTION public.visit_request_guard();
 
-CREATE OR REPLACE FUNCTION public.visit_process(p_token uuid,p_device uuid,p_reward boolean,p_read boolean DEFAULT false) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$
-DECLARE
- t public.visit_tickets%rowtype; m public.merchants%rowtype; c public.customers%rowtype;
- phone_key text; last_time timestamptz; wait_minutes int; current_balance numeric:=0; card jsonb; result jsonb; delta numeric; tx uuid;
+
+
+-- Önceki ortak sayaç sürümünden tek seferlik geçiş.
+LOCK TABLE public.visit_tickets, public.store_customer_balances, public.transactions IN SHARE ROW EXCLUSIVE MODE;
+ALTER TABLE public.store_customer_balances ADD COLUMN IF NOT EXISTS visit_balance numeric,
+ ADD COLUMN IF NOT EXISTS visit_last_at timestamptz;
+DO $split$
+DECLARE item record;
 BEGIN
- SELECT * INTO t FROM public.visit_tickets WHERE scan_token=p_token AND device_id=p_device AND reward=p_reward FOR UPDATE;
- IF NOT FOUND THEN RETURN jsonb_build_object('error','Bağlantıyı yeniden okutun.'); END IF;
- SELECT * INTO c FROM public.customers WHERE user_id=auth.uid() LIMIT 1;
- IF NOT FOUND THEN
-  IF t.used_at IS NULL AND NOT t.extended AND t.expires_at>clock_timestamp() AND NOT p_read THEN
-   UPDATE public.visit_tickets SET extended=true,expires_at=clock_timestamp()+interval '3 minutes' WHERE scan_token=p_token;
-  ELSIF t.used_at IS NULL AND t.expires_at<=clock_timestamp() THEN RETURN jsonb_build_object('error','Süre doldu. Lütfen yeniden okutun.'); END IF;
-  RETURN jsonb_build_object('login',true);
- END IF;
- SELECT * INTO m FROM public.merchants WHERE id=t.merchant_id FOR UPDATE;
- IF m.loyalty_mode<>'ziyaret' OR NOT m.is_active OR NOT c.is_active THEN RETURN jsonb_build_object('error','Ziyaret işlemi kullanılamıyor.'); END IF;
- phone_key:=public.onkati_normalize_phone(c.phone);
- IF nullif(phone_key,'') IS NULL OR m.user_id=auth.uid() OR public.onkati_normalize_phone(m.phone)=phone_key OR EXISTS(SELECT 1 FROM public.cashiers k WHERE k.merchant_id=m.id AND (k.customer_id=c.id OR public.onkati_normalize_phone(k.phone)=phone_key)) THEN RETURN jsonb_build_object('error','İşletme ve kasiyer kendi hesabıyla işlem yapamaz.'); END IF;
- SELECT balance INTO current_balance FROM public.store_customer_balances WHERE customer_id=c.id AND merchant_id=m.id FOR UPDATE;
- current_balance:=coalesce(current_balance,0);
- card:=jsonb_build_object('name',m.store_name,'balance',current_balance,'target',m.visit_target,'reward',m.visit_reward);
- IF p_read OR t.used_at IS NOT NULL THEN RETURN card; END IF;
- IF t.expires_at<=clock_timestamp() THEN RETURN card||jsonb_build_object('notice','Süre doldu. Lütfen yeniden okutun.'); END IF;
- UPDATE public.visit_tickets SET used_at=clock_timestamp(),customer_id=c.id,customer_phone=phone_key WHERE scan_token=p_token;
- IF NOT t.reward AND m.visit_lock>0 THEN
-  SELECT max(v.used_at) INTO last_time FROM public.visit_tickets v WHERE v.merchant_id=m.id AND NOT v.reward AND v.transaction_id IS NOT NULL AND (v.customer_id=c.id OR v.customer_phone=phone_key OR v.device_id=p_device);
-  wait_minutes:=ceil(extract(epoch FROM (last_time+make_interval(mins=>m.visit_lock)-clock_timestamp()))/60);
-  IF wait_minutes>0 THEN RETURN card||jsonb_build_object('wait',wait_minutes); END IF;
- END IF;
- IF t.reward AND current_balance<m.visit_target THEN RETURN card||jsonb_build_object('short',true); END IF;
- delta:=CASE WHEN t.reward THEN -m.visit_target ELSE m.visit_increment END;
- -- Yalnızca biletin işletmesine ve sabit işleme izin veren bir yetkilendirme sözleşmesi gereklidir.
- IF m.user_id IS DISTINCT FROM auth.uid() THEN RETURN card||jsonb_build_object('error','Otomatik ziyaret işlemi için işletme yetkilendirmesi henüz kurulu değil.'); END IF;
- IF t.reward THEN result:=public.islem_puan_harca(c.id,m.visit_target::numeric,NULL::uuid,NULL::text);
- ELSE result:=public.islem_puan_yukle(c.id,m.visit_increment*100::numeric/m.cash_points_rate,'cash',NULL::uuid,NULL::text); END IF;
- IF NOT coalesce((result->>'success')::boolean,false) THEN RETURN card||jsonb_build_object('error',coalesce(result->>'error','İşlem yapılamadı.')); END IF;
- tx:=(result->>'transaction_id')::uuid;
- UPDATE public.transactions SET device_id=p_device,visit_scan=p_token WHERE id=tx AND merchant_id=m.id AND customer_id=c.id AND points=abs(delta) AND type=CASE WHEN t.reward THEN 'spend' ELSE 'earn' END AND status='completed' AND visit_scan IS NULL;
- IF NOT FOUND OR (result->>'new_balance')::numeric IS DISTINCT FROM current_balance+delta THEN RAISE EXCEPTION 'Ziyaret bakiyesi doğrulanamadı'; END IF;
- UPDATE public.visit_tickets SET transaction_id=tx WHERE scan_token=p_token;
- RETURN card||jsonb_build_object('balance',current_balance+delta,'delta',delta);
-END $$;
-REVOKE ALL ON FUNCTION public.visit_process(uuid,uuid,boolean,boolean) FROM public;
+ FOR item IN
+   SELECT b.customer_id,b.merchant_id,b.balance,b.total_earned,b.total_spent,
+     coalesce(sum(x.points) FILTER (WHERE x.type='earn'),0) AS earned,
+     coalesce(sum(x.points) FILTER (WHERE x.type='spend'),0) AS spent,max(x.created_at) AS latest
+   FROM public.store_customer_balances b
+   JOIN public.visit_tickets t ON t.customer_id=b.customer_id AND t.merchant_id=b.merchant_id
+   JOIN public.transactions x ON x.id=t.transaction_id AND x.visit_scan=t.scan_token
+    AND x.customer_id=b.customer_id AND x.merchant_id=b.merchant_id AND x.status='completed'
+   WHERE b.visit_balance IS NULL
+   GROUP BY b.customer_id,b.merchant_id,b.balance,b.total_earned,b.total_spent
+ LOOP
+   IF item.balance<item.earned-item.spent OR item.total_earned<item.earned OR item.total_spent<item.spent THEN
+     RAISE EXCEPTION 'Bilet ve bakiye tutarsız. Değişiklikler geri alındı: %',item.merchant_id;
+   END IF;
+   UPDATE public.store_customer_balances SET
+     balance=balance-item.earned+item.spent, total_earned=total_earned-item.earned,
+     total_spent=total_spent-item.spent, visit_balance=greatest(0,item.earned-item.spent),visit_last_at=item.latest
+   WHERE customer_id=item.customer_id AND merchant_id=item.merchant_id;
+ END LOOP;
+ UPDATE public.store_customer_balances SET visit_balance=0 WHERE visit_balance IS NULL;
+END $split$;
+ALTER TABLE public.store_customer_balances ALTER COLUMN visit_balance SET DEFAULT 0;
+
+-- Sadece tarama sayfasında çalışan istemcinin bilet isteği. Supabase REST, yazma için POST gerektirir.
+-- İşletme kimliği ya da miktar istemciden alınmaz. HEAD/GET ve önizleme istekleri bilet alamaz.
+CREATE OR REPLACE FUNCTION public.visit_browser_ticket(p_code text,p_device uuid,p_reward boolean)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $ticket$
+DECLARE
+  h jsonb:=coalesce(nullif(current_setting('request.headers',true),''),'{}')::jsonb;
+  ua text:=coalesce(h->>'user-agent','');
+BEGIN
+  IF current_setting('request.method',true) IS DISTINCT FROM 'POST'
+     OR ua !~* 'mozilla' OR ua ~* 'bot|crawl|spider|whatsapp|telegram|preview|facebookexternalhit|facebot|slack|discord|linkedin|headless|skype|pinterest|unfurl'
+     OR concat_ws(' ',h->>'purpose',h->>'sec-purpose',h->>'x-purpose',h->>'x-moz',h->>'x-request-purpose') ~* 'preview|prefetch|prerender'
+     OR p_device IS NULL OR p_reward IS NULL OR p_code !~* '^ONK-[0-9]{1,10}$' THEN RETURN NULL; END IF;
+  PERFORM set_config('response.headers','[{"Cache-Control":"no-store, no-cache, must-revalidate"}]',true);
+  RETURN public.visit_issue(p_code,p_device,p_reward);
+END $ticket$;
+REVOKE ALL ON FUNCTION public.visit_browser_ticket(text,uuid,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.visit_browser_ticket(text,uuid,boolean) TO anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.visit_process(
+  p_token uuid, p_device uuid, p_reward boolean, p_read boolean DEFAULT false
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+AS $rpc$
+DECLARE
+  v_uid uuid := auth.uid();
+  t public.visit_tickets%ROWTYPE;
+  m public.merchants%ROWTYPE;
+  c public.customers%ROWTYPE;
+  s public.merchant_settings%ROWTYPE;
+  v_phone text;
+  v_balance numeric;
+  v_before numeric;
+  v_delta numeric;
+  v_card jsonb;
+  v_tx uuid;
+  v_now timestamptz;
+  v_last timestamptz;
+  v_wait integer;
+  v_hour integer;
+BEGIN
+  IF p_read IS NULL OR p_reward IS NULL THEN
+    RETURN jsonb_build_object('error','Geçersiz işlem.');
+  END IF;
+  SELECT * INTO t FROM public.visit_tickets
+   WHERE scan_token=p_token AND device_id=p_device AND reward=p_reward FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('error','Bağlantıyı yeniden okutun.');
+  END IF;
+
+  -- Oturumsuz çağrı yalnızca bir kez süre uzatabilir. Bakiye ve müşteri bilgisi dönmez.
+  SELECT * INTO c FROM public.customers WHERE user_id=v_uid LIMIT 1 FOR SHARE;
+  IF NOT FOUND THEN
+    v_now := clock_timestamp();
+    IF t.used_at IS NULL AND t.expires_at<=v_now THEN
+      RETURN jsonb_build_object('error','Süre doldu. Yeniden okutun.');
+    END IF;
+    IF t.used_at IS NULL AND NOT t.extended AND NOT p_read THEN
+      UPDATE public.visit_tickets SET extended=true, expires_at=v_now+interval '3 minutes'
+       WHERE scan_token=t.scan_token;
+    END IF;
+    RETURN jsonb_build_object('login',true);
+  END IF;
+  IF t.customer_id IS NOT NULL AND t.customer_id<>c.id THEN
+    RETURN jsonb_build_object('error','Bu bağlantı başka bir hesaba ait.');
+  END IF;
+
+  -- Aynı işletmenin farklı biletlerini sıraya alır; farklı hesaplarda aynı cihaz da korunur.
+  SELECT * INTO m FROM public.merchants WHERE id=t.merchant_id FOR UPDATE;
+  IF NOT FOUND OR m.loyalty_mode IS DISTINCT FROM 'ziyaret' OR m.is_active IS NOT TRUE
+     OR c.is_active IS NOT TRUE OR coalesce((to_jsonb(c)->>'is_suspended')::boolean,false)
+     OR lower(trim(coalesce(to_jsonb(m)->>'subscription_status',''))) IN
+       ('suspended','cancelled','canceled','passive','inactive','blocked') THEN
+    RETURN jsonb_build_object('error','Ziyaret işlemi kullanılamıyor.');
+  END IF;
+  v_phone := public.onkati_normalize_phone(c.phone);
+  IF nullif(v_phone,'') IS NULL OR m.user_id=v_uid
+     OR public.onkati_normalize_phone(m.phone)=v_phone
+     OR EXISTS(SELECT 1 FROM public.cashiers k WHERE k.merchant_id=m.id
+       AND (k.customer_id=c.id OR public.onkati_normalize_phone(k.phone)=v_phone)) THEN
+    RETURN jsonb_build_object('error','İşletme ve kasiyer kendi hesabıyla işlem yapamaz.');
+  END IF;
+  SELECT b.visit_balance INTO v_balance FROM public.store_customer_balances b
+   WHERE b.customer_id=c.id AND b.merchant_id=m.id FOR UPDATE;
+  v_before := coalesce(v_balance,0);
+  v_card := jsonb_build_object('name',m.store_name,'balance',v_before,
+    'target',m.visit_target,'reward',m.visit_reward);
+  IF p_read OR t.used_at IS NOT NULL THEN RETURN v_card; END IF;
+
+  SELECT * INTO s FROM public.merchant_settings WHERE merchant_id=m.id LIMIT 1 FOR SHARE;
+  v_now := clock_timestamp();
+  IF t.expires_at<=v_now THEN
+    RETURN v_card || jsonb_build_object('notice','Süre doldu. Yeniden okutun.');
+  END IF;
+  IF s.store_open IS FALSE THEN
+    RETURN v_card || jsonb_build_object('error','İşletmenin kasası kapalı.');
+  END IF;
+  IF s.auto_schedule_enabled AND s.opening_hour IS NOT NULL AND s.closing_hour IS NOT NULL THEN
+    v_hour := extract(hour FROM v_now AT TIME ZONE 'Europe/Istanbul');
+    IF v_hour<split_part(s.opening_hour::text,':',1)::integer
+       OR v_hour>=split_part(s.closing_hour::text,':',1)::integer THEN
+      RETURN v_card || jsonb_build_object('error','İşletme mesai saatleri dışında.');
+    END IF;
+  END IF;
+  IF coalesce(m.visit_target,0)<1 OR coalesce(m.visit_increment,0)<1
+     OR nullif(trim(m.visit_reward),'') IS NULL OR m.visit_lock IS NULL
+     OR m.visit_lock NOT IN (0,15,60,120,720,1440) THEN
+    RETURN v_card || jsonb_build_object('error','Ziyaret ayarları geçersiz.');
+  END IF;
+
+  -- Ret sonucu da tek kullanımlıktır. SQL hatasında tüm değişiklikler geri alınır.
+  UPDATE public.visit_tickets SET used_at=v_now, customer_id=c.id, customer_phone=v_phone
+   WHERE scan_token=t.scan_token AND used_at IS NULL AND expires_at>clock_timestamp();
+  IF NOT FOUND THEN RETURN v_card || jsonb_build_object('notice','Süre doldu. Yeniden okutun.'); END IF;
+  IF NOT t.reward AND m.visit_lock>0 THEN
+    SELECT max(v.used_at) INTO v_last FROM public.visit_tickets v
+     WHERE v.merchant_id=m.id AND NOT v.reward AND v.transaction_id IS NOT NULL
+       AND v.used_at>v_now-make_interval(mins=>m.visit_lock)
+       AND (v.customer_id=c.id OR v.customer_phone=v_phone OR v.device_id=t.device_id);
+    IF v_last IS NOT NULL THEN
+      v_wait := ceil(extract(epoch FROM (v_last+make_interval(mins=>m.visit_lock)-v_now))/60);
+      RETURN v_card || jsonb_build_object('wait',greatest(1,v_wait));
+    END IF;
+  END IF;
+
+  IF t.reward THEN
+    IF v_before<m.visit_target THEN RETURN v_card || jsonb_build_object('short',true); END IF;
+    v_delta := -m.visit_target;
+    UPDATE public.store_customer_balances AS b
+       SET visit_balance=b.visit_balance-m.visit_target,visit_last_at=v_now,updated_at=v_now
+     WHERE b.customer_id=c.id AND b.merchant_id=m.id AND b.visit_balance>=m.visit_target
+     RETURNING b.visit_balance INTO STRICT v_balance;
+    INSERT INTO public.transactions(idempotency_key,customer_id,merchant_id,type,amount,points,
+      status,created_at,device_id,visit_scan)
+    VALUES(gen_random_uuid()::text,c.id,m.id,'spend',m.visit_target,m.visit_target,
+      'completed',v_now,t.device_id,t.scan_token) RETURNING id INTO STRICT v_tx;
+  ELSE
+    v_delta := m.visit_increment;
+    INSERT INTO public.store_customer_balances AS b
+      (customer_id,merchant_id,balance,total_earned,total_spent,visit_balance,visit_last_at,updated_at)
+    VALUES(c.id,m.id,0,0,0,m.visit_increment,v_now,v_now)
+    ON CONFLICT(customer_id,merchant_id) DO UPDATE SET
+      visit_balance=coalesce(b.visit_balance,0)+excluded.visit_balance,
+      visit_last_at=v_now,updated_at=v_now
+    RETURNING b.visit_balance INTO STRICT v_balance;
+    INSERT INTO public.transactions(idempotency_key,customer_id,merchant_id,type,amount,points,
+      status,created_at,device_id,visit_scan)
+    VALUES(gen_random_uuid()::text,c.id,m.id,'earn',m.visit_increment,m.visit_increment,
+      'completed',v_now,t.device_id,t.scan_token) RETURNING id INTO STRICT v_tx;
+  END IF;
+  IF v_balance IS DISTINCT FROM v_before+v_delta OR v_tx IS NULL THEN
+    RAISE EXCEPTION 'Ziyaret kaydı doğrulanamadı';
+  END IF;
+  UPDATE public.visit_tickets SET transaction_id=v_tx WHERE scan_token=t.scan_token;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Bilet kaydı doğrulanamadı'; END IF;
+  RETURN v_card || jsonb_build_object('balance',v_balance,'delta',v_delta);
+END;
+$rpc$;
+REVOKE ALL ON FUNCTION public.visit_process(uuid,uuid,boolean,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.visit_process(uuid,uuid,boolean,boolean) TO anon,authenticated;
+CREATE OR REPLACE FUNCTION public.visit_counter_ready() RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$ SELECT true $$;
+GRANT EXECUTE ON FUNCTION public.visit_counter_ready() TO anon,authenticated;
 NOTIFY pgrst,'reload schema';
 COMMIT;
+
+-- İsteğe bağlı: hizmet dağıtımı ve rapor uyumluluğu sonrasında yalnızca doğru işletme için
+-- aşağıdaki örnekte 961816 yerine kendi sayısal mağaza kodunuzu yazıp ayrı çalıştırın.
+-- UPDATE public.merchants SET loyalty_mode='ziyaret' WHERE store_id=961816 AND is_active IS TRUE;
+-- Tutar moduna dönüş (bakiyeleri geri almaz):
+-- UPDATE public.merchants SET loyalty_mode='tutar_bazli' WHERE store_id=961816;
+-- İşletme çalışma modu Profilim > Ayarlar bölümünden de kaydedilebilir.

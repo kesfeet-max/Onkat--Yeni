@@ -1219,10 +1219,11 @@ export function MerchantPanel() {
   };
 
   // Stats
-  const todayEarns = transactions.filter(t =>
+  const modeTransactions = transactions.filter(tx=>Boolean(tx.visit_scan)===mode.visit);
+  const todayEarns = modeTransactions.filter(t =>
     t.type === 'earn' && new Date(t.created_at).toDateString() === new Date().toDateString()
   );
-  const todaySpends = transactions.filter(t =>
+  const todaySpends = modeTransactions.filter(t =>
     t.type === 'spend' && new Date(t.created_at).toDateString() === new Date().toDateString()
   );
   const todayEarnPoints = todayEarns.reduce((s, t) => s + (t.points || 0), 0);
@@ -1666,7 +1667,7 @@ export function MerchantPanel() {
               </>
             )}
             <RecentEarnTransactions
-              transactions={transactions}
+              transactions={modeTransactions}
               onCancelled={(text) => {
                 setMessage({ type: 'success', text });
                 setCustomerInfo(null);
@@ -1748,7 +1749,7 @@ export function MerchantPanel() {
           const turkishDays = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 
           // Seçili güne ait işlemler
-          const filteredTx = transactions.filter(tx => {
+          const filteredTx = modeTransactions.filter(tx => {
             const txDate = new Date(tx.created_at);
             return txDate.toDateString() === selectedDate.toDateString();
           });
@@ -1763,7 +1764,7 @@ export function MerchantPanel() {
 
           // Hangi günlerde işlem var (takvimde nokta göstermek için)
           const daysWithTx = new Set<number>();
-          transactions.forEach(tx => {
+          modeTransactions.forEach(tx => {
             const txDate = new Date(tx.created_at);
             if (txDate.getMonth() === calendarMonth.getMonth() && txDate.getFullYear() === calendarMonth.getFullYear()) {
               daysWithTx.add(txDate.getDate());

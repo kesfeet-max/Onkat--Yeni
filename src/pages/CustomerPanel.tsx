@@ -371,7 +371,7 @@ export function CustomerPanel() {
 
       const { data: balanceData } = await supabase
         .from('store_customer_balances')
-        .select('balance')
+        .select('*')
         .eq('customer_id', tx.customer_id)
         .eq('merchant_id', tx.merchant_id)
         .single();
@@ -382,7 +382,7 @@ export function CustomerPanel() {
         type: tx.type,
         store_name: merchantData?.store_name || 'Mağaza',
         points: tx.points || 0,
-        new_balance: balanceData?.balance || 0,
+        new_balance: Number(tx.visit_scan ? balanceData?.visit_balance : balanceData?.balance) || 0,
         timestamp: tx.created_at,
       };
 
@@ -457,15 +457,18 @@ export function CustomerPanel() {
           merchants = fallback.data?.map(m=>({...m,logo_url:null,instagram_url:null,google_review_url:null})) ?? null;
         }
 
-        const {data:visitStores}=await supabase.from('merchants').select('id,visit_target,visit_reward').in('id',merchantIds).eq('loyalty_mode','ziyaret');
+        const {data:visitStores,error:modeError}=await supabase.from('merchants').select('id,visit_target,visit_reward').in('id',merchantIds).eq('loyalty_mode','ziyaret');
+        if(modeError && !['42703','PGRST204'].includes(modeError.code)) throw modeError;
+        const visitIds = new Set(visitStores?.map(store=>store.id));
         const enriched = balances.map((b: any) => ({
           ...b,
-          visit:visitStores?.some(m=>m.id===b.merchant_id),
+          visit:visitIds.has(b.merchant_id),
           target:visitStores?.find(m=>m.id===b.merchant_id)?.visit_target,
           reward:visitStores?.find(m=>m.id===b.merchant_id)?.visit_reward,
-          balance: b.balance || 0,
-          total_earned: b.total_earned || 0,
-          total_spent: b.total_spent || 0,
+          balance: Number(visitIds.has(b.merchant_id) ? b.visit_balance : b.balance) || 0,
+          last_transaction_at:visitIds.has(b.merchant_id)?b.visit_last_at:b.last_transaction_at,
+          total_earned: visitIds.has(b.merchant_id)?0:b.total_earned || 0,
+          total_spent: visitIds.has(b.merchant_id)?0:b.total_spent || 0,
           store_name: merchants?.find((m: any) => m.id === b.merchant_id)?.store_name || 'Bilinmeyen',
           logo_url: (merchants?.find((m: any) => m.id === b.merchant_id) as any)?.logo_url ?? null,
           instagram_url: (merchants?.find((m: any) => m.id === b.merchant_id) as any)?.instagram_url ?? null,
@@ -480,6 +483,13 @@ export function CustomerPanel() {
       setStoreBalances([]);
     }
   }, [customer?.id]);
+
+  useEffect(()=>{
+    const refreshMode=()=>{if(document.visibilityState==='visible')void fetchStoreBalances()};
+    window.addEventListener('focus',refreshMode);
+    document.addEventListener('visibilitychange',refreshMode);
+    return ()=>{window.removeEventListener('focus',refreshMode); document.removeEventListener('visibilitychange',refreshMode)};
+  },[fetchStoreBalances]);
 
   const fetchTransactions = useCallback(async () => {
     try {
@@ -731,6 +741,8 @@ export function CustomerPanel() {
   };
 
   const visits = storeBalances.filter(b=>b.visit);
+  const visitIds = new Set(visits.map(store=>store.merchant_id));
+  const visibleTransactions = transactions.filter(tx=>visitIds.has(tx.merchant_id)===Boolean(tx.visit_scan));
   const onlyVisits = visits.length>0 && visits.length===storeBalances.length;
   const summarized = onlyVisits?visits:storeBalances.filter(b=>!b.visit);
   const totalBalance = summarized.reduce((sum, b) => sum + (b.balance || 0), 0);
@@ -1153,7 +1165,7 @@ export function CustomerPanel() {
 
       {/* Yüzer Bakiye Kartı — yeşil banner'ın üzerine taşar */}
       <div className="px-4 -mt-10 max-w-lg mx-auto relative z-10">
-        <div className="bg-white rounded-3xl p-5 border border-emerald-50 shadow-[0_12px_32px_-8px_rgba(6,78,59,0.28)]">
+        {onlyVisits?<div className="bg-white rounded-3xl p-5 shadow-lg"><h2 className="font-bold text-lg text-emerald-900">Ziyaret kartlarım</h2>{visits.map(store=><div className="mt-4" key={store.id}><p className="font-semibold">{store.store_name}</p><VisitProgress {...store}/></div>)}</div>:<div className="bg-white rounded-3xl p-5 border border-emerald-50 shadow-[0_12px_32px_-8px_rgba(6,78,59,0.28)]">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-gray-400 text-[11px] font-semibold uppercase tracking-wide">Toplam Bakiye</p>
@@ -1161,7 +1173,7 @@ export function CustomerPanel() {
                 {totalBalance.toFixed(2)}
                 <span className="text-lg font-semibold text-gray-500 ml-1.5">{onlyVisits?'Ziyaret':'Puan'}</span>
               </p>
-              <p className="text-emerald-600 text-xs font-semibold mt-2">{visits.length?visits.reduce((s,b)=>s+b.balance,0)+' Ziyaret · '+visits.length+' mağaza':'≈ '+totalBalance.toFixed(2)+' TL değerinde'}</p>
+              <p className="text-emerald-600 text-xs font-semibold mt-2">≈ {totalBalance.toFixed(2)} TL değerinde</p>
             </div>
             <div className="w-14 h-14 shrink-0 bg-gradient-to-br from-emerald-500 to-teal-500 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-200/70">
               <Wallet className="w-7 h-7 text-white" />
@@ -1177,7 +1189,7 @@ export function CustomerPanel() {
               <span className="text-xs text-gray-500">Harcanan: <strong className="text-orange-600">{totalSpent.toFixed(0)}</strong></span>
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* Kasiyer Modu Butonu — sadece yetkili müşterilere gösterilir */}
         {cashierAssignments.length > 0 && (
@@ -1256,7 +1268,7 @@ export function CustomerPanel() {
             </div>
 
             {/* Hızlı İstatistik */}
-            <div className="grid grid-cols-3 gap-3">
+            {!onlyVisits && <div className="grid grid-cols-3 gap-3">
               <div className="bg-white rounded-xl p-3 text-center shadow-sm border border-gray-100">
                 <p className="text-xl font-bold text-emerald-700">{storeBalances.length}</p>
                 <p className="text-xs text-gray-500 mt-0.5">Mağaza</p>
@@ -1269,7 +1281,7 @@ export function CustomerPanel() {
                 <p className="text-xl font-bold text-orange-600">{totalSpent.toFixed(0)}</p>
                 <p className="text-xs text-gray-500 mt-0.5">Harcanan</p>
               </div>
-            </div>
+            </div>}
           </div>
         )}
 
@@ -1316,15 +1328,15 @@ export function CustomerPanel() {
                           </p>
                         </div>
                       </div>
-                      <div className="text-right">
+                      {!balance.visit && <div className="text-right">
                         <p className="text-xl font-bold text-emerald-700">{balance.balance.toFixed(2)}</p>
-                        <p className="text-xs text-gray-400">{balance.visit?'Ziyaret':'Puan'}</p>
-                      </div>
+                        <p className="text-xs text-gray-400">Puan</p>
+                      </div>}
                     </div>
 
                     {balance.visit && <VisitProgress {...balance}/>}
                     {/* Detay Barı */}
-                    <div className="mt-3 pt-3 border-t border-gray-50">
+                    {!balance.visit && <div className="mt-3 pt-3 border-t border-gray-50">
                       <div className="flex justify-between items-center">
                         <div className="flex items-center gap-1.5">
                           <div className="w-2 h-2 bg-emerald-400 rounded-full" />
@@ -1342,7 +1354,7 @@ export function CustomerPanel() {
                           style={{ width: `${balance.total_earned > 0 ? (balance.balance / balance.total_earned) * 100 : 0}%` }}
                         />
                       </div>
-                    </div>
+                    </div>}
                     <StoreSocialLinks instagramUrl={balance.instagram_url} googleReviewUrl={balance.google_review_url} />
                   </div>
                 ))}
@@ -1363,7 +1375,7 @@ export function CustomerPanel() {
               </p>
             </div>
 
-            {transactions.length === 0 ? (
+            {visibleTransactions.length === 0 ? (
               <div className="bg-white rounded-2xl p-10 text-center shadow-sm border border-gray-100">
                 <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
                   <History className="w-8 h-8 text-gray-300" />
@@ -1373,7 +1385,7 @@ export function CustomerPanel() {
               </div>
             ) : (
               <div className="space-y-2">
-                {transactions.map((tx) => (
+                {visibleTransactions.map((tx) => (
                   <div key={tx.id} className={`rounded-xl p-4 shadow-sm border hover:shadow-md transition ${tx.status === 'cancelled' ? 'bg-red-50/60 border-red-200' : 'bg-white border-gray-100'}`}>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
