@@ -106,7 +106,7 @@ BEGIN
     FROM (
       SELECT
         t.merchant_id                                                              AS merchant_id,
-        COALESCE(SUM(CASE WHEN t.type = 'earn'  THEN t.amount ELSE 0 END), 0)      AS revenue,
+        COALESCE(SUM(CASE WHEN t.type = 'earn' AND (to_jsonb(t)->>'visit_scan') IS NULL THEN t.amount ELSE 0 END), 0)      AS revenue,
         COALESCE(SUM(CASE WHEN t.type = 'earn'  THEN t.points ELSE 0 END), 0)      AS points,
         COALESCE(SUM(CASE WHEN t.type = 'spend' THEN t.points ELSE 0 END), 0)      AS spent,
         COUNT(DISTINCT t.customer_id)                                              AS customers,
@@ -154,7 +154,7 @@ BEGIN
   END IF;
 
   SELECT
-    COALESCE(SUM(CASE WHEN t.type = 'earn'  THEN t.amount ELSE 0 END), 0),
+    COALESCE(SUM(CASE WHEN t.type = 'earn' AND (to_jsonb(t)->>'visit_scan') IS NULL THEN t.amount ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN t.type = 'earn'  THEN t.points ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN t.type = 'spend' THEN t.points ELSE 0 END), 0),
     COUNT(DISTINCT t.customer_id),
@@ -170,7 +170,7 @@ BEGIN
       SELECT
         t.id,
         t.type,
-        t.amount,
+        t.amount, to_jsonb(t)->>'visit_scan' AS visit_scan,
         t.points,
         t.status,
         t.created_at,

@@ -1,0 +1,10 @@
+/checkin/*
+  Cache-Control: no-store, no-cache, must-revalidate
+  Referrer-Policy: no-referrer
+/odul-ver
+  Cache-Control: no-store, no-cache, must-revalidate
+  Referrer-Policy: no-referrer
+/ziyaret-sonuc
+  Cache-Control: no-store, no-cache, must-revalidate
+/odul-sonuc
+  Cache-Control: no-store, no-cache, must-revalidate

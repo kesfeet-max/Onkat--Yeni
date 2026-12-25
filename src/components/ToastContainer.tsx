@@ -3,7 +3,7 @@
  * Ağ kopmaları, yeniden denemeler ve işlem sonuçları için
  */
 import { useState, useEffect } from 'react';
-import { CheckCircle, AlertCircle, Info, RefreshCw, X, WifiOff } from 'lucide-react';
+import { CheckCircle, AlertCircle, Info, RefreshCw, X } from 'lucide-react';
 import { toast, Toast, ToastType } from '../lib/toast';
 
 const iconMap: Record<ToastType, React.ReactNode> = {

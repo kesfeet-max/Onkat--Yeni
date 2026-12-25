@@ -17,7 +17,7 @@ import { KVKKPage } from './pages/KVKKPage';
 import { MusteriKosullariPage } from './pages/MusteriKosullariPage';
 import { EsnafKosullariPage } from './pages/EsnafKosullariPage';
 import { GizlilikPage } from './pages/GizlilikPage';
-import { CheckinPage } from './pages/CheckinPage';
+import { ScanEntry, VisitResult } from './pages/Visits';
 import { DemoPage } from './pages/DemoPage';
 import { ADMIN_PANEL_PATH, ADMIN_LOGIN_PATH } from './lib/admin-routes';
 
@@ -30,6 +30,9 @@ function App() {
           <ScrollToTop />
           <ToastContainer />
           <Routes>
+            <Route path="/odul-ver" element={<ScanEntry reward />} />
+            <Route path="/ziyaret-sonuc" element={<VisitResult />} />
+            <Route path="/odul-sonuc" element={<VisitResult reward />} />
             <Route element={<Layout />}>
               <Route path="/" element={<LandingPage />} />
               <Route path="/hakkimizda" element={<LandingPage />} />
@@ -46,7 +49,7 @@ function App() {
               <Route path={ADMIN_LOGIN_PATH} element={<AdminLoginPage />} />
               <Route path="/test-qr" element={<QRTestPage />} />
               <Route path="/magaza/:id" element={<StorePage />} />
-              <Route path="/checkin/:code" element={<CheckinPage />} />
+              <Route path="/checkin/:code" element={<ScanEntry />} />
               <Route path="/demo" element={<DemoPage />} />
               <Route path="/yasal/kvkk" element={<KVKKPage />} />
               <Route path="/yasal/musteri-kosullari" element={<MusteriKosullariPage />} />

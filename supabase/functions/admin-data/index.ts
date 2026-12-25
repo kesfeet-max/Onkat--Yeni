@@ -62,7 +62,7 @@ async function attachMerchantStats(supabase: any, merchantList: any[]) {
 
   const { data: txs } = await supabase
     .from('transactions')
-    .select('merchant_id, customer_id, amount, points, type')
+    .select('*')
     .eq('status', 'completed');
 
   const map = new Map<string, { revenue: number; points: number; spent: number; customers: Set<string> }>();
@@ -76,7 +76,7 @@ async function attachMerchantStats(supabase: any, merchantList: any[]) {
     }
     if (t.customer_id) entry.customers.add(t.customer_id);
     if (t.type === 'earn') {
-      entry.revenue += Number(t.amount) || 0;
+      entry.revenue += t.visit_scan ? 0 : Number(t.amount) || 0;
       entry.points += Number(t.points) || 0;
     } else if (t.type === 'spend') {
       entry.spent += Number(t.points) || 0;
@@ -131,13 +131,13 @@ Deno.serve(async (req: Request) => {
       if (action === 'overview') {
         const { data: customers } = await supabase.from('customers').select('id, full_name, phone, points_balance, is_active, is_suspended, created_at');
         const { data: merchants } = await supabase.from('merchants').select('*').order('created_at', { ascending: false });
-        const { data: transactions } = await supabase.from('transactions').select('id, amount, points, type, status, created_at').eq('status', 'completed').eq('type', 'earn');
+        const { data: transactions } = await supabase.from('transactions').select('*').eq('status', 'completed').eq('type', 'earn');
 
         const customerList = customers || [];
         const merchantList = await attachMerchantStats(supabase, merchants || []);
         const txList = transactions || [];
 
-        const totalRevenue = txList.reduce((sum: number, t: any) => sum + (t.amount || 0), 0);
+        const totalRevenue = txList.reduce((sum: number, t: any) => sum + (t.visit_scan ? 0 : t.amount || 0), 0);
         const totalPoints = txList.reduce((sum: number, t: any) => sum + (t.points || 0), 0);
 
         return new Response(JSON.stringify({
@@ -184,7 +184,7 @@ Deno.serve(async (req: Request) => {
 
         const { data: txs, error: txError } = await supabase
           .from('transactions')
-          .select('id, type, amount, points, status, created_at, customer_id, customers(full_name, phone), merchants(store_name, store_id)')
+          .select('*, customers(full_name, phone), merchants(store_name, store_id)')
           .eq('merchant_id', merchantId)
           .eq('status', 'completed')
           .order('created_at', { ascending: false })
@@ -201,7 +201,7 @@ Deno.serve(async (req: Request) => {
         for (const t of list) {
           if (t.customer_id) uniqueCustomers.add(t.customer_id);
           if (t.type === 'earn') {
-            revenue += Number(t.amount) || 0;
+            revenue += t.visit_scan ? 0 : Number(t.amount) || 0;
             points += Number(t.points) || 0;
           } else if (t.type === 'spend') {
             spent += Number(t.points) || 0;

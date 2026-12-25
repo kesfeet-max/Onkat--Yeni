@@ -15,7 +15,7 @@ import {
 
 const CONSENT_REQUIRED_MESSAGE = 'Devam etmek için sözleşme ve KVKK onay kutucuğunu işaretlemelisiniz.';
 
-type LegalDoc = 'terms' | 'kvkk';
+type LegalDoc = 'terms' | 'kvkk' | 'consent';
 
 const LEGAL_DOCS: Record<LegalDoc, { title: string; icon: React.ReactNode; content: React.ReactNode }> = {
   terms: {
@@ -23,6 +23,7 @@ const LEGAL_DOCS: Record<LegalDoc, { title: string; icon: React.ReactNode; conte
     icon: <FileText className="w-4 h-4 text-primary-700" />,
     content: <MusteriKosullariContent />,
   },
+  consent: { title: 'Açık Rıza', icon: <ShieldCheck />, content: <p>Telefon numaramın, işletme bazlı ziyaret ve ödül kayıtlarımın ve cihazıma atanan rastgele kimliğin ziyaret haklarımı hesaplamak, tekrar kayıtları sınırlamak ve ödüllerimi kullandırmak amacıyla işlenmesine açık rıza veriyorum. Konum bilgim alınmaz. Rızamı geri çekmek için aydınlatma metnindeki iletişim kanallarını kullanabilirim.</p> },
   kvkk: {
     title: 'KVKK Aydınlatma Metni',
     icon: <Shield className="w-4 h-4 text-primary-700" />,
@@ -54,7 +55,7 @@ function LegalLink({ onOpen, children }: { onOpen: () => void; children: React.R
  * e-posta hiçbir aşamada sorulmaz: numara kayıtlıysa müşteri tanınır,
  * değilse saniyesinde yeni hesap açılır.
  */
-export function CustomerPhoneAuthForm() {
+export function CustomerPhoneAuthForm({onScanLogin}:{onScanLogin?:()=>void} = {}) {
   const { signInCustomerWithPhone } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -69,7 +70,7 @@ export function CustomerPhoneAuthForm() {
   const [loading, setLoading] = useState(false);
   /** true: kayıtlı üye (onay yok), false: yeni numara (onay zorunlu), null: bilinmiyor */
   const [registered, setRegistered] = useState<boolean | null>(null);
-  const needsConsent = registered !== true;
+  const needsConsent = Boolean(onScanLogin) || registered !== true;
 
   const checkRegistered = useCallback(async (value: string): Promise<boolean | null> => {
     try {
@@ -108,7 +109,7 @@ export function CustomerPhoneAuthForm() {
       setRegistered(isRegistered);
     }
 
-    if (isRegistered !== true && !consent) {
+    if ((onScanLogin || isRegistered !== true) && !consent) {
       setLoading(false);
       setConsentError(CONSENT_REQUIRED_MESSAGE);
       toast.error(CONSENT_REQUIRED_MESSAGE);
@@ -134,6 +135,7 @@ export function CustomerPhoneAuthForm() {
       result.isNew ? 'Hoş geldiniz!' : 'Tekrar hoş geldiniz!',
       result.isNew ? 'Hesabınız oluşturuldu' : result.fullName || undefined
     );
+    if (onScanLogin) return onScanLogin();
     navigate(getPostLoginRedirect(searchParams.get('redirect')), { replace: true });
   };
 
@@ -198,6 +200,7 @@ export function CustomerPhoneAuthForm() {
             className="mt-0.5 w-6 h-6 flex-shrink-0 rounded-md border-gray-300 accent-primary-600 cursor-pointer"
           />
           <span className="text-sm text-gray-700 [.dark_&]:text-slate-300 leading-relaxed">
+            {onScanLogin && <> <LegalLink onOpen={() => setOpenDoc('consent')}>Açık Rıza</LegalLink> metnini kabul ediyorum.</>}
             Kayıt olarak{' '}
             <LegalLink onOpen={() => setOpenDoc('terms')}>Kullanım Koşulları</LegalLink>'nı ve{' '}
             <LegalLink onOpen={() => setOpenDoc('kvkk')}>KVKK Aydınlatma Metni</LegalLink>'ni okudum ve onaylıyorum.

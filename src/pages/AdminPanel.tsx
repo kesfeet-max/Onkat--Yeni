@@ -102,6 +102,7 @@ interface TransactionData {
   id: string;
   type: string;
   amount: number;
+  visit_scan?: string;
   points: number;
   status: string;
   created_at: string;
@@ -168,7 +169,7 @@ async function fetchMerchantStatsMap(): Promise<MerchantStatsMap | null> {
   try {
     const { data, error } = await supabase
       .from('transactions')
-      .select('merchant_id, customer_id, amount, points, type')
+      .select('*')
       .eq('status', 'completed')
       .limit(20000);
 
@@ -190,7 +191,7 @@ async function fetchMerchantStatsMap(): Promise<MerchantStatsMap | null> {
       if (customerId) customerSets[merchantId].add(customerId);
 
       if (tx.type === 'earn') {
-        map[merchantId].revenue += Number(tx.amount) || 0;
+        map[merchantId].revenue += tx.visit_scan ? 0 : Number(tx.amount) || 0;
         map[merchantId].points += Number(tx.points) || 0;
       } else if (tx.type === 'spend') {
         map[merchantId].spent += Number(tx.points) || 0;
@@ -704,7 +705,7 @@ export function AdminPanel() {
         const anyTx = t as unknown as { customer_id?: string };
         if (anyTx.customer_id) uniqueCustomers.add(anyTx.customer_id);
         if (t.type === 'earn') {
-          revenue += Number(t.amount) || 0;
+          revenue += t.visit_scan ? 0 : Number(t.amount) || 0;
           points += Number(t.points) || 0;
         } else if (t.type === 'spend') {
           spent += Number(t.points) || 0;
@@ -770,7 +771,7 @@ export function AdminPanel() {
       // 3) Doğrudan sorgu (son yedek yol)
       const { data, error } = await supabase
         .from('transactions')
-        .select('id, type, amount, points, status, created_at, customer_id, customers(full_name, phone), merchants(store_name, store_id)')
+        .select('*, customers(full_name, phone), merchants(store_name, store_id)')
         .eq('merchant_id', merchant.id)
         .eq('status', 'completed')
         .order('created_at', { ascending: false })
@@ -1804,7 +1805,7 @@ export function AdminPanel() {
                               {tx.type === 'earn' ? 'Kazanç' : tx.type === 'spend' ? 'Harcama' : 'İptal'}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-sm font-medium text-gray-900">{formatCurrency(tx.amount)}</td>
+                          <td className="px-4 py-3 text-sm font-medium text-gray-900">{tx.visit_scan?'Ziyaret':formatCurrency(tx.amount)}</td>
                           <td className="px-4 py-3 text-sm font-semibold text-primary-600">{tx.points} TL</td>
                           <td className="px-4 py-3">
                             <span className={`px-2 py-1 rounded-full text-xs font-medium ${
@@ -1929,7 +1930,7 @@ export function AdminPanel() {
                       {merchantTransactions.map(tx => (
                         <tr key={tx.id} className="hover:bg-gray-50">
                           <td className="px-3 py-2.5 text-gray-700">{formatDate(tx.created_at)}</td>
-                          <td className="px-3 py-2.5 font-medium text-gray-900">{formatCurrency(tx.amount)}</td>
+                          <td className="px-3 py-2.5 font-medium text-gray-900">{tx.visit_scan?'Ziyaret':formatCurrency(tx.amount)}</td>
                           <td className="px-3 py-2.5">
                             <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
                               tx.type === 'earn' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'

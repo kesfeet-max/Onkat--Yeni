@@ -42,7 +42,11 @@ import QRCode from 'qrcode';
 
 type TabType = 'qr' | 'esnaflar' | 'gecmis' | 'duyurular' | 'profilim';
 
+import { VisitProgress } from './Visits';
 interface StoreBalance {
+  visit?: boolean;
+  target: number;
+  reward: string;
   id: string;
   merchant_id: string;
   balance: number;
@@ -56,6 +60,7 @@ interface StoreBalance {
 }
 
 interface TransactionRecord {
+  visit_scan?: string;
   id: string;
   merchant_id: string;
   type: 'earn' | 'spend' | 'cancel';
@@ -67,6 +72,7 @@ interface TransactionRecord {
 }
 
 interface NotificationItem {
+  visit?: boolean;
   id: string;
   type: 'earn' | 'spend';
   store_name: string;
@@ -238,7 +244,11 @@ export function CustomerPanel() {
       const { data, error } = await supabase.rpc('kasiyer_yetki_kontrol');
       if (!error && data && (data as any).success) {
         const assignments = (data as any).assignments || [];
-        setCashierAssignments(assignments);
+        const allowed = await Promise.all(assignments.map(async (a:CashierAssignment)=>{
+          const {data}=await supabase.rpc('visit_mode',{p_code:'ONK-'+a.merchant_store_id});
+          return data==='ziyaret'?null:a;
+        }));
+        setCashierAssignments(allowed.filter(Boolean));
       }
     } catch {
       // RPC henüz yoksa sessizce devam
@@ -368,6 +378,7 @@ export function CustomerPanel() {
 
       const notification: NotificationItem = {
         id: tx.id,
+        visit: Boolean(tx.visit_scan),
         type: tx.type,
         store_name: merchantData?.store_name || 'Mağaza',
         points: tx.points || 0,
@@ -442,11 +453,16 @@ export function CustomerPanel() {
           .select('id, store_name, logo_url, instagram_url, google_review_url')
           .in('id', merchantIds);
         if (merchantError) {
-          ({ data: merchants } = await supabase.from('merchants').select('id, store_name').in('id', merchantIds));
+          const fallback = await supabase.from('merchants').select('id, store_name').in('id', merchantIds);
+          merchants = fallback.data?.map(m=>({...m,logo_url:null,instagram_url:null,google_review_url:null})) ?? null;
         }
 
+        const {data:visitStores}=await supabase.from('merchants').select('id,visit_target,visit_reward').in('id',merchantIds).eq('loyalty_mode','ziyaret');
         const enriched = balances.map((b: any) => ({
           ...b,
+          visit:visitStores?.some(m=>m.id===b.merchant_id),
+          target:visitStores?.find(m=>m.id===b.merchant_id)?.visit_target,
+          reward:visitStores?.find(m=>m.id===b.merchant_id)?.visit_reward,
           balance: b.balance || 0,
           total_earned: b.total_earned || 0,
           total_spent: b.total_spent || 0,
@@ -474,9 +490,11 @@ export function CustomerPanel() {
         const { data: rpcData, error: rpcError } = await supabase.rpc('musteri_islem_gecmisi', { p_limit: 100 });
         const rpcResult = rpcData as { success?: boolean; transactions?: any[] } | null;
         if (!rpcError && rpcResult?.success && Array.isArray(rpcResult.transactions)) {
+          const {data:visits}=await supabase.from('transactions').select('id,visit_scan').eq('customer_id',customer.id).not('visit_scan','is',null).in('id',rpcResult.transactions.map(t=>t.id));
           setTransactions(
             rpcResult.transactions.map((t: any) => ({
               ...t,
+              visit_scan:visits?.find(v=>v.id===t.id)?.visit_scan,
               amount: Number(t.amount) || 0,
               points: Number(t.points) || 0,
               store_name: t.store_name || 'İşletme',
@@ -712,9 +730,12 @@ export function CustomerPanel() {
     setCashierPointsToSpend('');
   };
 
-  const totalBalance = storeBalances.reduce((sum, b) => sum + (b.balance || 0), 0);
-  const totalEarned = storeBalances.reduce((sum, b) => sum + (b.total_earned || 0), 0);
-  const totalSpent = storeBalances.reduce((sum, b) => sum + (b.total_spent || 0), 0);
+  const visits = storeBalances.filter(b=>b.visit);
+  const onlyVisits = visits.length>0 && visits.length===storeBalances.length;
+  const summarized = onlyVisits?visits:storeBalances.filter(b=>!b.visit);
+  const totalBalance = summarized.reduce((sum, b) => sum + (b.balance || 0), 0);
+  const totalEarned = summarized.reduce((sum, b) => sum + (b.total_earned || 0), 0);
+  const totalSpent = summarized.reduce((sum, b) => sum + (b.total_spent || 0), 0);
 
   // Auth hâlâ yükleniyor
   if (authLoading || dataLoading) {
@@ -1098,8 +1119,8 @@ export function CustomerPanel() {
               <div className="flex-1">
                 <p className="font-bold text-gray-900">
                   {latestNotification.type === 'earn'
-                    ? `+${latestNotification.points.toFixed(2)} Puan Kazandınız! 🎉`
-                    : `${latestNotification.points.toFixed(2)} Puan Harcandı`
+                    ? `+${latestNotification.points.toFixed(2)} ${latestNotification.visit?'Ziyaret':'Puan'} Kazandınız! 🎉`
+                    : `${latestNotification.points.toFixed(2)} ${latestNotification.visit?'Ziyaret':'Puan'} Harcandı`
                   }
                 </p>
                 <p className="text-sm text-gray-600 mt-0.5">
@@ -1138,9 +1159,9 @@ export function CustomerPanel() {
               <p className="text-gray-400 text-[11px] font-semibold uppercase tracking-wide">Toplam Bakiye</p>
               <p className="text-[34px] leading-none font-black text-gray-800 mt-1.5">
                 {totalBalance.toFixed(2)}
-                <span className="text-lg font-semibold text-gray-500 ml-1.5">Puan</span>
+                <span className="text-lg font-semibold text-gray-500 ml-1.5">{onlyVisits?'Ziyaret':'Puan'}</span>
               </p>
-              <p className="text-emerald-600 text-xs font-semibold mt-2">≈ {totalBalance.toFixed(2)} TL değerinde</p>
+              <p className="text-emerald-600 text-xs font-semibold mt-2">{visits.length?visits.reduce((s,b)=>s+b.balance,0)+' Ziyaret · '+visits.length+' mağaza':'≈ '+totalBalance.toFixed(2)+' TL değerinde'}</p>
             </div>
             <div className="w-14 h-14 shrink-0 bg-gradient-to-br from-emerald-500 to-teal-500 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-200/70">
               <Wallet className="w-7 h-7 text-white" />
@@ -1222,7 +1243,7 @@ export function CustomerPanel() {
                       💳 Kasada bu kodu okutun
                     </p>
                     <p className="text-gray-400 text-xs">
-                      Esnaf bu kodu okutarak size puan yükleyecek veya harcayacak
+                      {onlyVisits?'Ziyaret için işletmedeki bağlantıyı okutun.':'Esnaf bu kodu okutarak size puan yükleyecek veya harcayacak'}
                     </p>
                   </div>
                 </div>
@@ -1262,7 +1283,7 @@ export function CustomerPanel() {
               </span>
             </div>
             <p className="text-sm text-gray-500">
-              Her mağazada ayrı bakiyeniz bulunur. Kazandığınız puanlar sadece o mağazada geçerlidir.
+              Her mağazada ayrı bakiyeniz bulunur. Kazanımlarınız sadece o mağazada geçerlidir.
             </p>
 
             {storeBalances.length === 0 ? (
@@ -1297,10 +1318,11 @@ export function CustomerPanel() {
                       </div>
                       <div className="text-right">
                         <p className="text-xl font-bold text-emerald-700">{balance.balance.toFixed(2)}</p>
-                        <p className="text-xs text-gray-400">Puan</p>
+                        <p className="text-xs text-gray-400">{balance.visit?'Ziyaret':'Puan'}</p>
                       </div>
                     </div>
 
+                    {balance.visit && <VisitProgress {...balance}/>}
                     {/* Detay Barı */}
                     <div className="mt-3 pt-3 border-t border-gray-50">
                       <div className="flex justify-between items-center">
@@ -1336,7 +1358,7 @@ export function CustomerPanel() {
             <div className="flex items-start gap-2 rounded-xl bg-emerald-50 border border-emerald-100 p-3">
               <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
               <p className="text-xs text-emerald-800 leading-relaxed">
-                İşletmelerin hesabınıza yaptığı her puan yükleme ve harcama işlemi anında kayıt altına alınır ve burada
+                İşletmelerin hesabınıza yaptığı her işlem anında kayıt altına alınır ve burada
                 görünür. Kayıtlar sonradan değiştirilemez veya silinemez.
               </p>
             </div>
@@ -1375,7 +1397,7 @@ export function CustomerPanel() {
                         <p className={`font-bold ${
                           tx.status === 'cancelled' ? 'text-gray-400 line-through' : tx.type === 'earn' ? 'text-emerald-600' : 'text-orange-600'
                         }`}>
-                          {tx.type === 'earn' ? '+' : '-'}{tx.points.toFixed(2)} Puan
+                          {tx.type === 'earn' ? '+' : '-'}{tx.points.toFixed(2)} {tx.visit_scan?'Ziyaret':'Puan'}
                         </p>
                         {tx.status === 'cancelled' ? (
                           <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold">İptal Edildi</span>
@@ -1384,7 +1406,7 @@ export function CustomerPanel() {
                             {tx.type === 'earn' ? 'Yüklendi' : 'Harcandı'}
                           </p>
                         )}
-                        {tx.type === 'earn' && tx.amount > 0 && (
+                        {!tx.visit_scan && tx.type === 'earn' && tx.amount > 0 && (
                           <p className="text-xs text-gray-400">{formatCurrency(tx.amount)} alışveriş</p>
                         )}
                       </div>

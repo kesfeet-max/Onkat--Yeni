@@ -53,6 +53,7 @@ self.addEventListener('activate', (event) => {
 // ============================================================
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  if (/^\/(checkin\/|odul-ver|ziyaret-sonuc|odul-sonuc|functions\/v1\/visit-scan|rest\/v1\/rpc\/visit_)/.test(new URL(event.request.url).pathname)) return;
   
   event.respondWith(
     fetch(event.request)

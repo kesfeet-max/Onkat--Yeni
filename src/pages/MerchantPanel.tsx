@@ -18,9 +18,7 @@ import {
   Store,
   ArrowDownRight,
   ArrowUpRight,
-  WifiOff,
   RefreshCw,
-  Calendar,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -47,7 +45,7 @@ import { useAuth } from '../auth/AuthContext';
 import { supabase } from '../lib/supabase';
 import { formatCurrency, formatDate } from '../lib/utils';
 import { QREngine, CameraFacing, getSavedCameraPreference } from '../lib/qr-engine';
-import { withRetry, resilientRpc, resilientQuery } from '../lib/retry';
+import { resilientRpc, resilientQuery } from '../lib/retry';
 import { toast } from '../lib/toast';
 import { triggerCampaignNotification } from '../lib/push-notifications';
 import { SubscriptionTab } from '../components/SubscriptionTab';
@@ -88,7 +86,9 @@ interface CustomerRecord {
   customer_name: string;
 }
 
+import { VisitLinks, VisitSettings, useVisitSettings } from '../components/VisitSettings';
 interface TransactionRecord {
+  visit_scan?: string | null;
   id: string;
   customer_id: string;
   type: 'earn' | 'spend' | 'cancel';
@@ -148,7 +148,7 @@ export function MerchantPanel() {
 
   // Kampanya State
   const [campaigns, setCampaigns] = useState<any[]>([]);
-  const [monthlyUsed, setMonthlyUsed] = useState(0);
+  const [, setMonthlyUsed] = useState(0);
   const [monthlyRemaining, setMonthlyRemaining] = useState(5);
   const [showCampaignForm, setShowCampaignForm] = useState(false);
   const [campaignForm, setCampaignForm] = useState({
@@ -185,6 +185,7 @@ export function MerchantPanel() {
   const [requestsRefreshKey, setRequestsRefreshKey] = useState(0);
 
   const merchant = profile as any;
+  const mode = useVisitSettings(merchant?.id);
   /**
    * Abonelik durumu tek noktadan hesaplanır. subscription_status / trial_ends_at /
    * subscription_paid_until alanları boş veya okunamamış olsa bile güvenli
@@ -330,7 +331,7 @@ export function MerchantPanel() {
       if (!session) return;
 
       // Resilient query — ağ kopmasında otomatik yeniden dene
-      const { data: merchantData } = await resilientQuery(() =>
+      const { data: merchantData } = await resilientQuery(async () =>
         supabase
           .from('merchants')
           .select('id')
@@ -345,7 +346,7 @@ export function MerchantPanel() {
 
       const merchantId = (merchantData as any).id;
 
-      const { data: txData, error } = await resilientQuery(() =>
+      const { data: txData, error } = await resilientQuery(async () =>
         supabase
           .from('transactions')
           .select('*')
@@ -797,7 +798,7 @@ export function MerchantPanel() {
           const pushResult = await triggerCampaignNotification(
             campaignForm.title,
             r.campaign_id,
-            merchantProfile?.store_name || 'Mağaza'
+            merchant?.store_name || 'Mağaza'
           );
           if (pushResult && pushResult.sent > 0) {
             toast.success(`${pushResult.sent} müşteriye push bildirim gönderildi`);
@@ -987,7 +988,7 @@ export function MerchantPanel() {
   // İşlem sekmesi dışındaki esnaf sayfalarında da yeni talep gelince ses çal
   const otherTabSeenRef = useRef<Set<string> | null>(null);
   useEffect(() => {
-    if (activeTab === 'islem') {
+    if (mode.visit || activeTab === 'islem') {
       otherTabSeenRef.current = null;
       return;
     }
@@ -1004,7 +1005,7 @@ export function MerchantPanel() {
     void check();
     const timer = window.setInterval(() => void check(), POINT_REQUEST_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [activeTab]);
+  }, [activeTab, mode.visit]);
 
   /** Seçili puan talebini, mevcut işlem tamamlandıktan sonra kapatır. */
   const finishActiveRequest = async (purchaseAmount: number | null, points: number) => {
@@ -1347,7 +1348,8 @@ export function MerchantPanel() {
           </div>
         )}
 
-        {activeTab === 'islem' && subscription.isActive && (
+        {activeTab === 'islem' && subscription.isActive && mode.visit && <section className="bg-white rounded-2xl p-5 space-y-4"><h2 className="text-xl font-bold text-emerald-800">Ziyaret Modu</h2><p>{mode.saved.visit_target} Ziyaret · {mode.saved.visit_reward}</p><VisitLinks code={merchantStoreCode}/></section>}
+        {activeTab === 'islem' && subscription.isActive && !mode.visit && (
           <div className="space-y-4">
             <PendingPointRequests
               selectedId={activeRequest?.id ?? null}
@@ -1754,7 +1756,7 @@ export function MerchantPanel() {
           // Günlük özet
           const dailyEarnTx = filteredTx.filter(t => t.type === 'earn');
           const dailySpendTx = filteredTx.filter(t => t.type === 'spend');
-          const dailyTotalCiro = dailyEarnTx.reduce((s, t) => s + (t.amount || 0), 0);
+          const dailyTotalCiro = dailyEarnTx.reduce((s, t) => s + (t.visit_scan ? 0 : t.amount || 0), 0);
           const dailyTotalEarnPoints = dailyEarnTx.reduce((s, t) => s + (t.points || 0), 0);
           const dailyTotalSpendPoints = dailySpendTx.reduce((s, t) => s + (t.points || 0), 0);
           const dailyTxCount = filteredTx.length;
@@ -1888,11 +1890,11 @@ export function MerchantPanel() {
                   <p className="text-lg font-bold text-gray-800">{dailyTxCount}</p>
                 </div>
                 <div className="bg-white rounded-xl p-3 shadow-sm border border-emerald-100 text-center">
-                  <p className="text-xs text-emerald-600 mb-0.5">Dağıtılan Puan</p>
+                  <p className="text-xs text-emerald-600 mb-0.5">Dağıtılan {mode.visit?'Ziyaret':'Puan'}</p>
                   <p className="text-lg font-bold text-emerald-700">+{dailyTotalEarnPoints.toFixed(1)}</p>
                 </div>
                 <div className="bg-white rounded-xl p-3 shadow-sm border border-orange-100 text-center">
-                  <p className="text-xs text-orange-600 mb-0.5">Harcanan Puan</p>
+                  <p className="text-xs text-orange-600 mb-0.5">Harcanan {mode.visit?'Ziyaret':'Puan'}</p>
                   <p className="text-lg font-bold text-orange-700">{dailyTotalSpendPoints.toFixed(1)}</p>
                 </div>
               </div>
@@ -1939,7 +1941,7 @@ export function MerchantPanel() {
                                 <p className="text-xs text-gray-400">{formatTime(tx.created_at)}</p>
                                 <span className="text-xs text-gray-300">•</span>
                                 <p className="text-xs text-gray-400">{tx.type === 'earn' ? 'Yükleme' : 'Harcama'}</p>
-                                {payType && (
+                                {!tx.visit_scan && payType && (
                                   <>
                                     <span className="text-xs text-gray-300">•</span>
                                     <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${payType === 'cash' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'}`}>
@@ -1962,7 +1964,7 @@ export function MerchantPanel() {
                             }`}>
                               {tx.type === 'earn' ? '+' : '-'}{(tx.points || 0).toFixed(2)}
                             </p>
-                            {tx.type === 'earn' && tx.amount > 0 && (
+                            {!tx.visit_scan && tx.type === 'earn' && tx.amount > 0 && (
                               <p className="text-xs text-gray-400">{formatCurrency(tx.amount)}</p>
                             )}
                             {isNightTransaction && (
@@ -2083,14 +2085,14 @@ export function MerchantPanel() {
                       <span className="text-gray-500">Mağaza Kodu</span>
                       <span className="font-mono font-semibold text-emerald-700">{merchant?.store_code || '-'}</span>
                     </div>
-                    <div className="flex justify-between text-sm">
+                    {!mode.visit && <><div className="flex justify-between text-sm">
                       <span className="text-gray-500">Nakit Puan Oranı</span>
                       <span className="font-semibold">%{cashPointsRate}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">Kart Puan Oranı</span>
                       <span className="font-semibold">%{cardPointsRate}</span>
-                    </div>
+                    </div></>}
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">Toplam Müşteri</span>
                       <span className="font-semibold">{myCustomers.length}</span>
@@ -2483,7 +2485,7 @@ export function MerchantPanel() {
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
               <p className="text-xs text-blue-700">
-                Kasiyerler, sizin adınıza puan yükleme ve harcama işlemi yapabilir. Tüm işlemler kasiyer adıyla kayıt altına alınır.
+                {mode.visit?'Ziyaret işlemleri NFC bağlantılarıyla yapılır.':'Kasiyerler, sizin adınıza puan yükleme ve harcama işlemi yapabilir. Tüm işlemler kasiyer adıyla kayıt altına alınır.'}
               </p>
             </div>
           </div>
@@ -2518,7 +2520,7 @@ export function MerchantPanel() {
                 <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
                   <p className="text-xs text-orange-700">
-                    Kasa kapalıyken müşteriler puan yükleyemez veya harcayamaz. QR tarama devre dışıdır.
+                    Kasa kapalıyken işlem yapılamaz. QR tarama devre dışıdır.
                   </p>
                 </div>
               )}
@@ -2599,6 +2601,7 @@ export function MerchantPanel() {
             {/* Ayarlar Alt Sekmesi */}
             {profileSubTab === 'ayarlar' && (
           <div className="space-y-4">
+            <VisitSettings model={mode} code={merchantStoreCode}>
             <h2 className="text-lg font-bold text-gray-800">Puan Oranları</h2>
 
             <div className="bg-white rounded-2xl shadow-lg p-5 space-y-4 border border-gray-100">
@@ -2671,6 +2674,7 @@ export function MerchantPanel() {
                 <strong>Not:</strong> Puan oranları 1-25 arasında olmalıdır. Nakit ödemeler genellikle daha yüksek oran alır.
               </p>
             </div>
+          </VisitSettings>
           </div>
             )}
 
